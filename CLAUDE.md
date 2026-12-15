@@ -1,0 +1,43 @@
+# loadgen
+
+커머스 행동 이벤트를 만들어 Kafka로 보내는 부하 생성기다. 파이프라인의 정확성을 건수로 검증할 수 있게, 같은 입력이면 같은 이벤트를 만든다.
+요구사항과 추적 색인은 메인 레포(`../../docs/capabilities/INGEST.md`, `../../docs/trace/INGEST.md`)에 있다.
+
+## 구조
+
+| 경로 | 내용 |
+| --- | --- |
+| `src/tidelake_loadgen/__main__.py` | 진입점. 인자와 설정을 읽고 조립해 실행 |
+| `src/tidelake_loadgen/config.py` | 접속 설정(환경변수) |
+| `src/tidelake_loadgen/behavior/generate.py` | 이벤트 생성. 입출력, 시계, 전역 난수 없음 |
+| `src/tidelake_loadgen/behavior/send.py` | 전송 흐름과 전송기 인터페이스 |
+| `src/tidelake_loadgen/behavior/io.py` | Kafka와 스키마 레지스트리 어댑터 |
+| `src/tidelake_loadgen/behavior/contract.py` | 계약에서 생성한 타입. 직접 고치지 않는다 |
+| `contracts.lock` | 맞추는 `contracts`의 버전과 커밋 |
+| `tools/generate_types.py` | 고정한 커밋의 스키마에서 타입을 생성 |
+
+## 명령
+
+```bash
+uv run python -m tidelake_loadgen --count 1000 --seed 1   # 접속 정보는 환경변수(.env.example)
+uv run pytest                                              # 테스트와 커버리지 하한(90%, 분기 포함)
+uv run mypy && ruff check . && ruff format --check .
+uv run lint-imports                                        # 의존 방향 검사
+uv run python tools/generate_types.py                      # 계약에서 타입 다시 만들기
+python3 .claude/harness/check.py                           # 하네스 배포 파일이 고쳐지지 않았는지
+```
+
+작업을 끝내기 전에 모두 돌리고 결과를 그대로 보고한다.
+
+## 이 레포의 규칙
+
+공통 작업 규칙은 메인 레포 `CLAUDE.md`에, 구조와 테스트는 `.claude/rules/`에 있다. 여기에는 자주 틀리는 것만 적는다.
+
+- **스키마를 등록하지 않는다.** 주제에 등록된 최신 스키마로만 직렬화하고, 없으면 보내지 않고 실패한다. 자동 등록을 켜지 않는다.
+- **생성은 재현할 수 있어야 한다.** 시드, 건수, 기준 시각이 같으면 `event_id`와 `occurred_at`까지 같다. `generate.py`에서 현재 시각이나 전역 난수를 쓰지 않는다.
+- **이벤트 형식을 손으로 정의하지 않는다.** `contract.py`는 생성물이다. 계약이 바뀌면 `contracts.lock`을 올리고 다시 생성한다. 테스트가 생성물이 최신인지 본다.
+- **메시지 키는 `user_id`다.** 같은 사용자의 이벤트가 한 파티션에 순서대로 들어간다.
+- **결과 출력은 한 줄이다.** `acked=<건수> failed=<건수>`. 메인 레포의 e2e가 이 줄을 읽는다. 형식을 바꾸면 e2e도 함께 고친다.
+- `io.py`는 커버리지에서 뺐다. 실제 클러스터에서 메인 레포의 e2e가 검증한다. 판정 로직을 여기에 넣지 않는다.
+- 접속 정보를 코드나 파일에 적지 않는다. `.env` 계열 파일은 읽지 않는다.
+- `.harness.lock`에 적힌 파일(`.claude/`, `CONSTRAINTS.md`, `ruff.toml`, CI 워크플로, `lefthook.yml`)은 메인 레포에서 배포된 것이다. 여기서 고치지 않는다.
