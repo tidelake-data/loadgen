@@ -67,7 +67,7 @@ def main(
     plan = Plan(seed=args.seed, count=args.count, base_time_ms=base)
     sender = make_sender(Settings.from_env(env))
     if args.ids_file is not None:
-        # 하나도 보내지 못해도 빈 파일은 남긴다. 검증 쪽이 "0건"과 "파일 없음"을 구분하지 않아도 된다.
+        # 하나도 보내지 못해도 빈 파일은 남긴다. 검증 쪽이 "0건"과 "파일 없음"을 가르지 않아도 된다.
         args.ids_file.write_text("", encoding="utf-8")
     try:
         report = send_all(recorded(generate(plan), args.ids_file), sender)
