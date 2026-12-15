@@ -10,13 +10,15 @@ import logging
 import os
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from pathlib import Path
 
 from tidelake_loadgen.behavior import (
     Plan,
     SchemaNotRegisteredError,
     Sender,
     SendReport,
+    UserBehaviorEvent,
     generate,
     send_all,
 )
@@ -32,7 +34,26 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--base-time-ms", type=int, default=None, help="첫 이벤트의 발생 시각. 기본은 현재 시각"
     )
+    parser.add_argument(
+        "--ids-file",
+        type=Path,
+        default=None,
+        help="보낸 이벤트의 event_id를 한 줄에 하나씩 쓸 파일. 끝에서 끝 검증이 읽는다",
+    )
     return parser.parse_args(argv)
+
+
+def recorded(
+    events: Iterator[UserBehaviorEvent], ids_file: Path | None
+) -> Iterator[UserBehaviorEvent]:
+    """전송기로 넘어가는 이벤트의 event_id를 파일에 적는다. 파일을 주지 않으면 그대로 넘긴다."""
+    if ids_file is None:
+        yield from events
+        return
+    with ids_file.open("a", encoding="utf-8") as out:
+        for event in events:
+            out.write(event["event_id"] + "\n")
+            yield event
 
 
 def main(
@@ -45,8 +66,11 @@ def main(
     base = clock_ms() if args.base_time_ms is None else args.base_time_ms
     plan = Plan(seed=args.seed, count=args.count, base_time_ms=base)
     sender = make_sender(Settings.from_env(env))
+    if args.ids_file is not None:
+        # 하나도 보내지 못해도 빈 파일은 남긴다. 검증 쪽이 "0건"과 "파일 없음"을 구분하지 않아도 된다.
+        args.ids_file.write_text("", encoding="utf-8")
     try:
-        report = send_all(generate(plan), sender)
+        report = send_all(recorded(generate(plan), args.ids_file), sender)
     except SchemaNotRegisteredError as error:
         log.error("등록된 스키마가 없어 보내지 않았다: %s", error)
         report = SendReport(acked=0, failed=0)
