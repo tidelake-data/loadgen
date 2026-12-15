@@ -1,5 +1,7 @@
 """전송 흐름과 명령의 검증(INGEST-R8, R9, R10). Kafka 대신 가짜 전송기를 쓴다."""
 
+from pathlib import Path
+
 import pytest
 
 from tidelake_loadgen.__main__ import main
@@ -122,3 +124,35 @@ def test_ingest_r11_command_uses_the_given_base_time_over_the_clock() -> None:
 
     assert first.sent == second.sent
     assert first.sent[0][1]["occurred_at"] >= 1000
+
+
+def test_ingest_r9_command_writes_sent_event_ids_for_verification(tmp_path: Path) -> None:
+    """[INGEST-R9] 요청하면 보낸 이벤트의 event_id를 한 줄에 하나씩 파일로 남긴다."""
+    sender = FakeSender()
+    ids_file = tmp_path / "ids.txt"
+
+    code = main(
+        ["--count", "200", "--seed", "5", "--ids-file", str(ids_file)],
+        ENV,
+        lambda: 1_797_292_800_000,
+        lambda _: sender,
+    )
+
+    assert code == 0
+    written = ids_file.read_text(encoding="utf-8").splitlines()
+    assert written == [event["event_id"] for _, event in sender.sent]
+    assert len(set(written)) == 200
+
+
+def test_ingest_r8_command_writes_no_ids_when_nothing_was_sent(tmp_path: Path) -> None:
+    """[INGEST-R8] 보내지 못했으면 event_id 파일에도 아무것도 남기지 않는다."""
+    ids_file = tmp_path / "ids.txt"
+
+    main(
+        ["--count", "5", "--ids-file", str(ids_file)],
+        ENV,
+        lambda: 1_797_292_800_000,
+        lambda _: FakeSender(registered=False),
+    )
+
+    assert ids_file.read_text(encoding="utf-8") == ""
