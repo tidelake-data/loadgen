@@ -1,16 +1,21 @@
-"""전송 흐름과 명령의 검증(INGEST-R8, R9, R10). Kafka 대신 가짜 전송기를 쓴다."""
+"""전송 흐름과 명령의 검증(INGEST-R8~R10, R13~R16). Kafka 대신 가짜 전송기를 쓴다."""
 
+import json
 from pathlib import Path
 
 import pytest
 
 from tidelake_loadgen.__main__ import main
 from tidelake_loadgen.behavior import (
+    UNDECODABLE,
+    VALID,
+    Message,
     Plan,
     SchemaNotRegisteredError,
     SendReport,
     UserBehaviorEvent,
     generate,
+    plain,
     send_all,
 )
 
@@ -35,6 +40,7 @@ class FakeSender:
         self.registered = registered
         self.failing_users = failing_users
         self.sent: list[tuple[str, UserBehaviorEvent]] = []
+        self.raw: list[tuple[str, bytes]] = []
 
     def prepare(self) -> None:
         if not self.registered:
@@ -43,9 +49,12 @@ class FakeSender:
     def send(self, key: str, event: UserBehaviorEvent) -> None:
         self.sent.append((key, event))
 
+    def send_raw(self, key: str, value: bytes) -> None:
+        self.raw.append((key, value))
+
     def finish(self) -> SendReport:
         failed = sum(1 for key, _ in self.sent if key in self.failing_users)
-        return SendReport(acked=len(self.sent) - failed, failed=failed)
+        return SendReport(acked=len(self.sent) + len(self.raw) - failed, failed=failed)
 
 
 def events(count: int) -> list[UserBehaviorEvent]:
@@ -56,7 +65,7 @@ def test_ingest_r9_every_message_is_keyed_by_user_id() -> None:
     """[INGEST-R9] 모든 메시지의 키는 값의 user_id다."""
     sender = FakeSender()
 
-    report = send_all(events(300), sender)
+    report = send_all(plain(events(300)), sender)
 
     assert report == SendReport(acked=300, failed=0)
     assert all(key == event["user_id"] for key, event in sender.sent)
@@ -67,7 +76,7 @@ def test_ingest_r8_nothing_is_sent_when_the_schema_is_not_registered() -> None:
     sender = FakeSender(registered=False)
 
     with pytest.raises(SchemaNotRegisteredError):
-        send_all(events(10), sender)
+        send_all(plain(events(10)), sender)
 
     assert sender.sent == []
 
@@ -156,3 +165,151 @@ def test_ingest_r8_command_writes_no_ids_when_nothing_was_sent(tmp_path: Path) -
     )
 
     assert ids_file.read_text(encoding="utf-8") == ""
+
+
+NOW = 1_797_292_800_000
+
+
+def run(args: list[str], sender: FakeSender) -> int:
+    return main(args, ENV, lambda: NOW, lambda _: sender)
+
+
+def test_ingest_r15_undecodable_message_is_sent_as_its_raw_bytes() -> None:
+    """[INGEST-R15] 해독할 수 없는 메시지는 직렬화를 거치지 않고 바이트 그대로 나간다."""
+    sender = FakeSender()
+    event = events(1)[0]
+    messages = [
+        Message(key="user-000001", verdict=UNDECODABLE, raw=b"not-avro"),
+        Message(key=event["user_id"], verdict=VALID, event=event),
+    ]
+
+    report = send_all(messages, sender)
+
+    assert sender.raw == [("user-000001", b"not-avro")]
+    assert sender.sent == [(event["user_id"], event)]
+    assert report == SendReport(acked=2, failed=0)
+
+
+def test_ingest_r13_command_without_rates_sends_the_plain_sequence() -> None:
+    """[INGEST-R13] 비율을 주지 않으면 3단계와 같은 이벤트 열이 나간다."""
+    sender = FakeSender()
+
+    run(["--count", "300", "--seed", "3", "--base-time-ms", str(NOW)], sender)
+
+    assert [event for _, event in sender.sent] == events(300)
+    assert sender.raw == []
+
+
+def test_ingest_r13_command_resends_the_given_share(capsys: pytest.CaptureFixture[str]) -> None:
+    """[INGEST-R13] 중복 비율 10%로 1,000건이면 1,100건이 나가고 고유 event_id는 1,000개다."""
+    sender = FakeSender()
+
+    code = run(["--count", "1000", "--seed", "1", "--duplicate-rate", "0.1"], sender)
+
+    assert code == 0
+    assert len(sender.sent) == 1100
+    assert len({event["event_id"] for _, event in sender.sent}) == 1000
+    assert capsys.readouterr().out.strip() == "acked=1100 failed=0"
+
+
+def test_ingest_r14_r15_command_mixes_disorder_violations_and_garbage() -> None:
+    """[INGEST-R14][INGEST-R15] 명령의 비율 옵션이 순서 뒤바뀜, 규칙 위반, 해독 불가를 섞는다."""
+    sender = FakeSender()
+
+    code = run(
+        [
+            "--count", "1000", "--seed", "1",
+            "--out-of-order-rate", "0.1", "--violation-rate", "0.04", "--undecodable-rate", "0.01",
+        ],
+        sender,
+    )  # fmt: skip
+
+    assert code == 0
+    assert len(sender.raw) == 10
+    assert len(sender.sent) == 990
+    stamps = [event["occurred_at"] for _, event in sender.sent]
+    assert stamps != sorted(stamps)
+    assert sum(1 for _, event in sender.sent if event["product_id"] is None) == 10
+
+
+def test_ingest_r16_command_writes_the_expected_result_file(tmp_path: Path) -> None:
+    """[INGEST-R16] 요청하면 기대 결과를 파일로 남기고, 건수의 합이 보낸 메시지 수와 같다."""
+    sender = FakeSender()
+    expect_file = tmp_path / "expected.json"
+    args = [
+        "--count", "1000", "--seed", "9", "--expect-file", str(expect_file),
+        "--duplicate-rate", "0.05", "--violation-rate", "0.02", "--undecodable-rate", "0.001",
+    ]  # fmt: skip
+
+    code = run(args, sender)
+
+    assert code == 0
+    expected = json.loads(expect_file.read_text(encoding="utf-8"))
+    assert expected["sent"] == len(sender.sent) + len(sender.raw) == 1050
+    assert expected["duplicates"] == 50
+    assert expected["quarantined"]["UNDECODABLE"] == 1
+    total = len(expected["silver_event_ids"]) + sum(expected["quarantined"].values())
+    assert total + expected["duplicates"] == expected["sent"]
+
+
+def test_ingest_r16_same_arguments_write_the_same_file(tmp_path: Path) -> None:
+    """[INGEST-R16] 시드와 비율이 같으면 보내는 때가 달라도 기대 결과 파일이 같다."""
+    first, second = tmp_path / "a.json", tmp_path / "b.json"
+    rates = ["--duplicate-rate", "0.05", "--violation-rate", "0.04"]
+
+    main(["--count", "500", "--expect-file", str(first), *rates], ENV, lambda: NOW, FakeSenderOf)
+    main(
+        ["--count", "500", "--expect-file", str(second), *rates],
+        ENV,
+        lambda: NOW + 86_400_000,
+        FakeSenderOf,
+    )
+
+    assert first.read_text(encoding="utf-8") == second.read_text(encoding="utf-8")
+
+
+def FakeSenderOf(_settings: object) -> FakeSender:  # 전송기를 만드는 자리에 넣는 대역이다
+    return FakeSender()
+
+
+def test_ingest_r15_command_refuses_a_fault_plan_it_cannot_build(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """[INGEST-R15] 넣을 수 없는 비율이면 하나도 보내지 않고 0이 아닌 종료 코드로 끝난다."""
+    sender = FakeSender()
+
+    code = run(["--count", "100", "--out-of-order-rate", "0.9"], sender)
+
+    assert code != 0
+    assert sender.sent == []
+    assert capsys.readouterr().out.strip() == "acked=0 failed=0"
+
+
+def test_command_refuses_a_plan_whose_timestamps_would_run_into_the_future(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """지금을 기준으로 4분 넘게 앞서는 발생 시각이 생기는 계획은 보내지 않는다.
+
+    미래 시각 판정(5분)에 정상 이벤트가 걸리지 않게 한다. 간격을 줄이면 보낼 수 있다.
+    """
+    refused, allowed = FakeSender(), FakeSender()
+
+    code = run(["--count", "100000"], refused)
+    code_with_interval = run(["--count", "100000", "--mean-interval-ms", "1"], allowed)
+
+    assert code != 0
+    assert refused.sent == []
+    assert code_with_interval == 0
+    assert len(allowed.sent) == 100_000
+    assert max(event["occurred_at"] for _, event in allowed.sent) < NOW + 240_000
+    assert capsys.readouterr().out.splitlines()[0] == "acked=0 failed=0"
+
+
+def test_command_allows_a_long_plan_when_the_base_time_is_given() -> None:
+    """기준 시각을 직접 주면 발생 시각의 폭을 막지 않는다(과거 구간을 만드는 경우)."""
+    sender = FakeSender()
+
+    code = run(["--count", "30000", "--base-time-ms", "1000"], sender)
+
+    assert code == 0
+    assert len(sender.sent) == 30_000

@@ -1,6 +1,19 @@
 """행동 이벤트 생성과 전송에 쓰는 값."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Final
+
+from tidelake_loadgen.behavior.contract import UserBehaviorEvent
+
+# 파이프라인이 메시지에 내려야 할 판정. 사유 코드는 메인 레포 spec 004의 표와 같다.
+VALID: Final = "VALID"
+DUPLICATE: Final = "DUPLICATE"
+UNDECODABLE: Final = "UNDECODABLE"
+MISSING_PRODUCT: Final = "MISSING_PRODUCT"
+INVALID_QUANTITY: Final = "INVALID_QUANTITY"
+FUTURE_TIMESTAMP: Final = "FUTURE_TIMESTAMP"
+LATE: Final = "LATE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,6 +27,52 @@ class Plan:
     products: int = 500
     # 이벤트 사이의 평균 간격. 발생 시각은 기준 시각에서 이 간격으로 늘어난다.
     mean_interval_ms: int = 10
+
+    @property
+    def max_span_ms(self) -> int:
+        """첫 이벤트와 마지막 이벤트의 발생 시각이 벌어질 수 있는 최대 폭."""
+        return self.count * 2 * self.mean_interval_ms
+
+
+@dataclass(frozen=True, slots=True)
+class FaultRates:
+    """일부러 섞을 결함의 비율(0 이상 1 미만). 건수는 계획의 건수에 곱해 반올림한다."""
+
+    duplicate: float = 0.0
+    out_of_order: float = 0.0
+    violation: float = 0.0
+    undecodable: float = 0.0
+
+    @property
+    def any(self) -> bool:
+        return any((self.duplicate, self.out_of_order, self.violation, self.undecodable))
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    """Kafka로 나가는 메시지 하나와 파이프라인이 내려야 할 판정.
+
+    event가 없으면 raw를 값으로 그대로 보낸다(해독할 수 없는 메시지, INGEST-R15).
+    """
+
+    key: str
+    verdict: str
+    event: UserBehaviorEvent | None = None
+    raw: bytes | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Expected:
+    """보낸 메시지에 대해 파이프라인이 만들어야 할 결과(INGEST-R16)."""
+
+    sent: int
+    silver_event_ids: tuple[str, ...]
+    quarantined: Mapping[str, int]
+    duplicates: int
+
+
+class FaultPlanError(ValueError):
+    """요청한 비율의 결함을 이 계획에 넣을 수 없다."""
 
 
 @dataclass(frozen=True, slots=True)

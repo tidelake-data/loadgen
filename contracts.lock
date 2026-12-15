@@ -1,4 +1,4 @@
 # 이 레포가 맞추는 contracts의 버전. 이벤트 타입(src/tidelake_loadgen/behavior/contract.py)은 이 커밋의 스키마에서 생성한다.
 # 올릴 때는 여기를 고치고 `uv run python tools/generate_types.py`로 타입을 다시 만든다.
-version = "0.1.0"
-commit = "bf667ae966440bac4e560115f271e1595d53a941"
+version = "0.2.0"
+commit = "d36dbc29b2b1dbf95265eeeb018558ade155c0e2"
