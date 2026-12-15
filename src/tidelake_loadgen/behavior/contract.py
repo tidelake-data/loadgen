@@ -1,4 +1,4 @@
-"""contracts bf667ae96644의 UserBehaviorEvent에서 생성했다. 직접 고치지 않는다.
+"""contracts d36dbc29b2b1의 UserBehaviorEvent에서 생성했다. 직접 고치지 않는다.
 
 다시 만들기: uv run python tools/generate_types.py
 """

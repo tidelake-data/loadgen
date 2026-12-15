@@ -53,6 +53,8 @@ name = "핵심 로직은 입출력 어댑터와 Kafka 클라이언트를 모른�
 type = "forbidden"
 source_modules = [
   "tidelake_loadgen.behavior.generate",
+  "tidelake_loadgen.behavior.faults",
+  "tidelake_loadgen.behavior.expect",
   "tidelake_loadgen.behavior.send",
   "tidelake_loadgen.behavior.contract",
 ]

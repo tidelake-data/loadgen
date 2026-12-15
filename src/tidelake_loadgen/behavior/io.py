@@ -70,6 +70,11 @@ class KafkaSender:
         if self._serializer is None:
             raise RuntimeError("prepare()를 먼저 부른다")
         value = self._serializer(dict(event), self._context)
+        if value is None:
+            raise RuntimeError("직렬화 결과가 비었다")
+        self.send_raw(key, value)
+
+    def send_raw(self, key: str, value: bytes) -> None:
         while True:
             try:
                 self._producer.produce(

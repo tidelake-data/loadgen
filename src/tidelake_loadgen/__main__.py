@@ -10,21 +10,30 @@ import logging
 import os
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from pathlib import Path
 
 from tidelake_loadgen.behavior import (
+    FaultPlanError,
+    FaultRates,
+    Message,
     Plan,
     SchemaNotRegisteredError,
     Sender,
-    SendReport,
-    UserBehaviorEvent,
+    expect,
     generate,
+    inject,
+    plain,
     send_all,
+    to_json,
 )
 from tidelake_loadgen.config import Settings
 
 log = logging.getLogger("tidelake_loadgen")
+
+# 파이프라인은 발생 시각이 도착보다 5분 넘게 앞서면 격리한다. 발생 시각은 지금부터 앞으로 늘어나므로
+# 정상 이벤트가 거기에 걸리지 않게 여유를 두고 막는다.
+MAX_SPAN_FROM_NOW_MS = 240_000
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -40,20 +49,47 @@ def parse(argv: list[str]) -> argparse.Namespace:
         default=None,
         help="보낸 이벤트의 event_id를 한 줄에 하나씩 쓸 파일. 끝에서 끝 검증이 읽는다",
     )
+    parser.add_argument(
+        "--mean-interval-ms", type=int, default=10, help="이벤트 사이 발생 시각의 평균 간격"
+    )
+    parser.add_argument(
+        "--duplicate-rate", type=float, default=0.0, help="같은 event_id로 다시 보낼 비율"
+    )
+    parser.add_argument(
+        "--out-of-order-rate", type=float, default=0.0, help="발생 순서보다 늦게 보낼 비율"
+    )
+    parser.add_argument(
+        "--violation-rate", type=float, default=0.0, help="규칙을 어긴 이벤트로 바꿀 비율"
+    )
+    parser.add_argument(
+        "--undecodable-rate", type=float, default=0.0, help="해독할 수 없는 값으로 바꿀 비율"
+    )
+    parser.add_argument(
+        "--expect-file",
+        type=Path,
+        default=None,
+        help="파이프라인이 만들어야 할 결과(silver의 event_id, 사유별 격리 건수)를 쓸 JSON 파일",
+    )
     return parser.parse_args(argv)
 
 
-def recorded(
-    events: Iterator[UserBehaviorEvent], ids_file: Path | None
-) -> Iterator[UserBehaviorEvent]:
+def recorded(messages: Iterable[Message], ids_file: Path | None) -> Iterator[Message]:
     """전송기로 넘어가는 이벤트의 event_id를 파일에 적는다. 파일을 주지 않으면 그대로 넘긴다."""
     if ids_file is None:
-        yield from events
+        yield from messages
         return
     with ids_file.open("a", encoding="utf-8") as out:
-        for event in events:
-            out.write(event["event_id"] + "\n")
-            yield event
+        for message in messages:
+            if message.event is not None:
+                out.write(message.event["event_id"] + "\n")
+            yield message
+
+
+def refused(reason: str) -> int:
+    """보내지 않고 끝낸다. 결과 줄의 형식은 지킨다."""
+    log.error("보내지 않았다: %s", reason)
+    sys.stdout.write("acked=0 failed=0\n")
+    return 1
 
 
 def main(
@@ -64,18 +100,41 @@ def main(
 ) -> int:
     args = parse(argv)
     base = clock_ms() if args.base_time_ms is None else args.base_time_ms
-    plan = Plan(seed=args.seed, count=args.count, base_time_ms=base)
+    plan = Plan(
+        seed=args.seed,
+        count=args.count,
+        base_time_ms=base,
+        mean_interval_ms=args.mean_interval_ms,
+    )
+    if args.base_time_ms is None and plan.max_span_ms > MAX_SPAN_FROM_NOW_MS:
+        return refused(
+            f"발생 시각이 지금보다 최대 {plan.max_span_ms}ms 앞선다. --mean-interval-ms를 줄인다"
+        )
+    rates = FaultRates(
+        duplicate=args.duplicate_rate,
+        out_of_order=args.out_of_order_rate,
+        violation=args.violation_rate,
+        undecodable=args.undecodable_rate,
+    )
+    messages: Iterable[Message]
+    if rates.any or args.expect_file is not None:
+        try:
+            messages = inject(list(generate(plan)), rates, plan.seed, plan.base_time_ms)
+        except FaultPlanError as error:
+            return refused(str(error))
+    else:
+        # 결함이 없으면 다 만들어 두지 않고 흘려보낸다. 건수가 커도 메모리가 늘지 않는다.
+        messages = plain(generate(plan))
+    if args.expect_file is not None:
+        args.expect_file.write_text(to_json(expect(messages)), encoding="utf-8")
     sender = make_sender(Settings.from_env(env))
     if args.ids_file is not None:
         # 하나도 보내지 못해도 빈 파일은 남긴다. 검증 쪽이 "0건"과 "파일 없음"을 가르지 않아도 된다.
         args.ids_file.write_text("", encoding="utf-8")
     try:
-        report = send_all(recorded(generate(plan), args.ids_file), sender)
+        report = send_all(recorded(messages, args.ids_file), sender)
     except SchemaNotRegisteredError as error:
-        log.error("등록된 스키마가 없어 보내지 않았다: %s", error)
-        report = SendReport(acked=0, failed=0)
-        sys.stdout.write(f"acked={report.acked} failed={report.failed}\n")
-        return 1
+        return refused(f"등록된 스키마가 없다({error})")
     sys.stdout.write(f"acked={report.acked} failed={report.failed}\n")
     return 1 if report.failed else 0
 
