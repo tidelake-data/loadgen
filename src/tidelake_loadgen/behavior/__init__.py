@@ -1,5 +1,6 @@
 """행동 이벤트(commerce.behavior.v1)의 생성과 전송."""
 
+from tidelake_loadgen.behavior.aggregate import aggregate
 from tidelake_loadgen.behavior.contract import KEY_FIELD, SUBJECT, TOPIC, UserBehaviorEvent
 from tidelake_loadgen.behavior.expect import expect, to_json
 from tidelake_loadgen.behavior.faults import inject, plain
@@ -16,6 +17,7 @@ from tidelake_loadgen.behavior.model import (
     Expected,
     FaultPlanError,
     FaultRates,
+    Gold,
     Message,
     Plan,
     SchemaNotRegisteredError,
@@ -38,12 +40,14 @@ __all__ = [
     "Expected",
     "FaultPlanError",
     "FaultRates",
+    "Gold",
     "Message",
     "Plan",
     "SchemaNotRegisteredError",
     "SendReport",
     "Sender",
     "UserBehaviorEvent",
+    "aggregate",
     "expect",
     "generate",
     "inject",

@@ -265,10 +265,12 @@ def test_ingest_r16_command_writes_the_expected_result_file(tmp_path: Path) -> N
     assert expected["quarantined"]["UNDECODABLE"] == 1
     total = len(expected["silver_event_ids"]) + sum(expected["quarantined"].values())
     assert total + expected["duplicates"] == expected["sent"]
+    counted = sum(row["event_count"] for row in expected["gold"]["behavior_counts_1m"])
+    assert counted == len(expected["silver_event_ids"])
 
 
 def test_ingest_r16_same_arguments_write_the_same_file(tmp_path: Path) -> None:
-    """[INGEST-R16] 시드와 비율이 같으면 보내는 때가 달라도 기대 결과 파일이 같다."""
+    """[INGEST-R16] 시드와 비율이 같으면 보내는 때가 달라도 silver와 격리의 기대 결과가 같다."""
     first, second = tmp_path / "a.json", tmp_path / "b.json"
     rates = ["--duplicate-rate", "0.05", "--violation-rate", "0.04"]
 
@@ -280,7 +282,11 @@ def test_ingest_r16_same_arguments_write_the_same_file(tmp_path: Path) -> None:
         FakeSenderOf,
     )
 
-    assert first.read_text(encoding="utf-8") == second.read_text(encoding="utf-8")
+    now = json.loads(first.read_text(encoding="utf-8"))
+    tomorrow = json.loads(second.read_text(encoding="utf-8"))
+    # gold의 값은 구간의 시각을 가지므로 보내는 때를 따라 달라진다(INGEST-R19).
+    assert now.pop("gold") != tomorrow.pop("gold")
+    assert now == tomorrow
 
 
 def FakeSenderOf(_settings: object) -> FakeSender:  # 전송기를 만드는 자리에 넣는 대역이다

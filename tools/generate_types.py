@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -34,10 +35,26 @@ def python_type(avro: Any, literals: dict[str, list[str]]) -> str:
     return python_type(avro["type"], literals)
 
 
-def render(schema_text: str, topic: str, key_field: str, commit: str) -> str:
+def record_class(schema: dict[str, Any], literals: dict[str, list[str]]) -> list[str]:
+    """레코드 하나를 TypedDict로 옮긴다. 필드 순서는 스키마와 같다."""
+    fields = [(field["name"], python_type(field["type"], literals)) for field in schema["fields"]]
+    return [f"class {schema['name']}(TypedDict):"] + [
+        f"    {name}: {annotation}" for name, annotation in fields
+    ]
+
+
+def render(
+    schema_text: str,
+    topic: str,
+    key_field: str,
+    commit: str,
+    tables: Sequence[tuple[str, str, Sequence[str]]] = (),
+) -> str:
+    """토픽의 이벤트 타입과, 테이블(이름, 스키마, 키 필드)마다 행의 타입을 만든다."""
     schema = json.loads(schema_text)
     literals: dict[str, list[str]] = {}
-    fields = [(field["name"], python_type(field["type"], literals)) for field in schema["fields"]]
+    event_class = record_class(schema, literals)
+    table_classes = [record_class(json.loads(text), literals) for _, text, _ in tables]
     lines = [
         f'"""contracts {commit}의 {schema["name"]}에서 생성했다. 직접 고치지 않는다.',
         "",
@@ -54,8 +71,21 @@ def render(schema_text: str, topic: str, key_field: str, commit: str) -> str:
     for name, symbols in literals.items():
         joined = ", ".join(f'"{symbol}"' for symbol in symbols)
         lines += [f"{name} = Literal[{joined}]", ""]
-    lines += ["", f"class {schema['name']}(TypedDict):"]
-    lines += [f"    {name}: {annotation}" for name, annotation in fields]
+    lines += ["", *event_class]
+    for table_class in table_classes:
+        lines += ["", "", *table_class]
+    if tables:
+        lines += [
+            "",
+            "",
+            "# 테이블 이름 → 한 행을 가리키는 키 필드(tables.toml).",
+            "TABLE_KEYS: Final = {",
+        ]
+        for name, _, keys in tables:
+            joined = ", ".join(f'"{key}"' for key in keys)
+            # 키가 하나면 튜플이 되게 쉼표를 붙인다.
+            lines.append(f'    "{name}": ({joined}{"," if len(keys) == 1 else ""}),')
+        lines.append("}")
     return "\n".join(lines) + "\n"
 
 
@@ -73,7 +103,12 @@ def generate(root: Path, contracts: Path) -> str:
     commit = tomllib.loads((root / "contracts.lock").read_text(encoding="utf-8"))["commit"]
     topic = tomllib.loads(contract_file(contracts, commit, "topics.toml"))["topics"][TOPIC]
     schema = contract_file(contracts, commit, topic["schema"])
-    return render(schema, TOPIC, topic["key"], commit[:12])
+    listed = tomllib.loads(contract_file(contracts, commit, "tables.toml"))["tables"]
+    tables = [
+        (name, contract_file(contracts, commit, meta["schema"]), meta["key"])
+        for name, meta in listed.items()
+    ]
+    return render(schema, TOPIC, topic["key"], commit[:12], tables)
 
 
 def main(argv: list[str]) -> int:

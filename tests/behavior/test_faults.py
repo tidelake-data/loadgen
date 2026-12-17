@@ -323,14 +323,20 @@ def test_ingest_r16_same_seed_and_rates_give_the_same_file() -> None:
     assert first == again
     assert first != other
     loaded = json.loads(first)
-    assert set(loaded) == {"sent", "silver_event_ids", "quarantined", "duplicates"}
+    assert set(loaded) == {"sent", "silver_event_ids", "quarantined", "duplicates", "gold"}
+    assert list(loaded) == sorted(loaded)
+    assert list(loaded["quarantined"]) == sorted(loaded["quarantined"])
     assert loaded["silver_event_ids"] == sorted(loaded["silver_event_ids"])
 
 
 def test_ingest_r16_expected_result_does_not_depend_on_base_time() -> None:
-    """[INGEST-R16] 기준 시각(보내는 때)이 달라도 기대 결과는 같다."""
-    now = to_json(expect(inject(events(), ALL, 7, BASE)))
-    later_events = list(generate(Plan(seed=7, count=1000, base_time_ms=BASE + HOUR_MS)))
-    later = to_json(expect(inject(later_events, ALL, 7, BASE + HOUR_MS)))
+    """[INGEST-R16] 기준 시각(보내는 때)이 달라도 silver와 격리의 기대 결과는 같다.
 
+    gold의 값은 구간의 시각을 가지므로 기준 시각을 따라 달라진다(INGEST-R19).
+    """
+    now = json.loads(to_json(expect(inject(events(), ALL, 7, BASE))))
+    later_events = list(generate(Plan(seed=7, count=1000, base_time_ms=BASE + HOUR_MS)))
+    later = json.loads(to_json(expect(inject(later_events, ALL, 7, BASE + HOUR_MS))))
+
+    assert now.pop("gold") != later.pop("gold")
     assert now == later

@@ -4,7 +4,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from tidelake_loadgen.behavior.contract import UserBehaviorEvent
+from tidelake_loadgen.behavior.contract import (
+    BehaviorCount1m,
+    ProductActivity1m,
+    SessionFunnel,
+    UserBehaviorEvent,
+)
 
 # 파이프라인이 메시지에 내려야 할 판정. 사유 코드는 메인 레포 spec 004의 표와 같다.
 VALID: Final = "VALID"
@@ -83,13 +88,23 @@ class Message:
 
 
 @dataclass(frozen=True, slots=True)
+class Gold:
+    """gold 세 테이블에 있어야 할 행(INGEST-R19). 행은 계약의 타입이고 키 순서로 놓인다."""
+
+    behavior_counts_1m: tuple[BehaviorCount1m, ...]
+    product_activity_1m: tuple[ProductActivity1m, ...]
+    session_funnel: tuple[SessionFunnel, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Expected:
-    """보낸 메시지에 대해 파이프라인이 만들어야 할 결과(INGEST-R16)."""
+    """보낸 메시지에 대해 파이프라인이 만들어야 할 결과(INGEST-R16, R19)."""
 
     sent: int
     silver_event_ids: tuple[str, ...]
     quarantined: Mapping[str, int]
     duplicates: int
+    gold: Gold
 
 
 class FaultPlanError(ValueError):
