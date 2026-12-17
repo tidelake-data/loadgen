@@ -7,6 +7,7 @@ from tidelake_loadgen.behavior.generate import generate
 from tidelake_loadgen.behavior.model import (
     DUPLICATE,
     FUTURE_TIMESTAMP,
+    HOT_PRODUCT,
     INVALID_QUANTITY,
     LATE,
     MISSING_PRODUCT,
@@ -25,6 +26,7 @@ from tidelake_loadgen.behavior.send import Sender, send_all
 __all__ = [
     "DUPLICATE",
     "FUTURE_TIMESTAMP",
+    "HOT_PRODUCT",
     "INVALID_QUANTITY",
     "KEY_FIELD",
     "LATE",

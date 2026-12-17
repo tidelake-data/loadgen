@@ -1,4 +1,4 @@
-"""전송 흐름과 명령의 검증(INGEST-R8~R10, R13~R16). Kafka 대신 가짜 전송기를 쓴다."""
+"""전송 흐름과 명령의 검증(INGEST-R8~R10, R13~R19). Kafka 대신 가짜 전송기를 쓴다."""
 
 import json
 from pathlib import Path
@@ -7,6 +7,7 @@ import pytest
 
 from tidelake_loadgen.__main__ import main
 from tidelake_loadgen.behavior import (
+    HOT_PRODUCT,
     UNDECODABLE,
     VALID,
     Message,
@@ -230,6 +231,20 @@ def test_ingest_r14_r15_command_mixes_disorder_violations_and_garbage() -> None:
     stamps = [event["occurred_at"] for _, event in sender.sent]
     assert stamps != sorted(stamps)
     assert sum(1 for _, event in sender.sent if event["product_id"] is None) == 10
+
+
+def test_ingest_r17_r18_command_skews_products_and_backdates_events() -> None:
+    """[INGEST-R17][INGEST-R18] 명령의 비율 옵션이 상품을 몰고 늦은 이벤트를 섞는다."""
+    sender = FakeSender()
+
+    code = run(
+        ["--count", "1000", "--seed", "1", "--skew-rate", "0.5", "--late-rate", "0.05"], sender
+    )
+
+    assert code == 0
+    assert len(sender.sent) == 1000
+    assert sum(1 for _, event in sender.sent if event["product_id"] == HOT_PRODUCT) == 500
+    assert sum(1 for _, event in sender.sent if event["occurred_at"] < NOW) == 50
 
 
 def test_ingest_r16_command_writes_the_expected_result_file(tmp_path: Path) -> None:

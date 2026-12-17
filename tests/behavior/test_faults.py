@@ -9,6 +9,7 @@ import pytest
 from tidelake_loadgen.behavior import (
     DUPLICATE,
     FUTURE_TIMESTAMP,
+    HOT_PRODUCT,
     INVALID_QUANTITY,
     LATE,
     MISSING_PRODUCT,
@@ -166,6 +167,114 @@ def test_ingest_r15_rejects_rates_outside_the_range() -> None:
         mixed(FaultRates(violation=0.7, undecodable=0.4))
     with pytest.raises(FaultPlanError):
         mixed(FaultRates(duplicate=1.5))
+
+
+MINUTE_MS = 60_000
+
+
+def test_ingest_r17_moves_the_requested_share_onto_one_product() -> None:
+    """[INGEST-R17] 쏠림 비율 50%로 1,000건이면 정확히 500건의 product_id가 같은 상품이다."""
+    messages = mixed(FaultRates(skew=0.5))
+
+    hot = [e for e in sent_events(messages) if e["product_id"] == HOT_PRODUCT]
+    assert len(hot) == 500
+    assert len(messages) == 1000
+    assert all(message.verdict == VALID for message in messages)
+
+
+def test_ingest_r17_skew_changes_nothing_but_the_product() -> None:
+    """[INGEST-R17] 몰린 이벤트는 product_id만 바뀌고 나머지 필드와 순서는 그대로다."""
+    original = events()
+
+    skewed = sent_events(mixed(FaultRates(skew=0.5)))
+
+    for before, after in zip(original, skewed, strict=True):
+        assert {**after, "product_id": before["product_id"]} == before
+        assert after["product_id"] in (before["product_id"], HOT_PRODUCT)
+
+
+def test_ingest_r17_skewed_events_stay_valid_next_to_other_faults() -> None:
+    """[INGEST-R17] 다른 결함과 섞어도 몰린 500건은 모두 유효한 이벤트다."""
+    messages = mixed(FaultRates(skew=0.5, violation=0.2, undecodable=0.1))
+
+    hot_valid = [
+        m
+        for m in messages
+        if m.verdict == VALID and m.event and m.event["product_id"] == HOT_PRODUCT
+    ]
+    assert len(hot_valid) == 500
+
+
+def test_ingest_r17_rejects_a_share_it_cannot_place() -> None:
+    """[INGEST-R17] 유효한 이벤트보다 많이 몰아야 하는 비율은 조용히 줄이지 않고 거부한다."""
+    with pytest.raises(FaultPlanError):
+        mixed(FaultRates(skew=0.9, violation=0.2))
+    with pytest.raises(FaultPlanError):
+        mixed(FaultRates(skew=1.0))
+
+
+def test_ingest_r18_backdates_the_requested_share_within_the_window() -> None:
+    """[INGEST-R18] 늦은 이벤트 5%로 1,000건이면 50건이 기준 시각보다 10~30분 과거다."""
+    messages = mixed(FaultRates(late=0.05))
+
+    past = [e for e in sent_events(messages) if e["occurred_at"] < BASE]
+    assert len(past) == 50
+    assert all(10 * MINUTE_MS <= BASE - e["occurred_at"] <= 30 * MINUTE_MS for e in past)
+    assert len(messages) == 1000
+
+
+def test_ingest_r18_late_events_are_valid_and_expected_in_silver() -> None:
+    """[INGEST-R18] 늦은 이벤트는 판정 기간 안이라 유효하고, 모두 기대 결과의 silver에 있다."""
+    messages = mixed(FaultRates(late=0.05, violation=0.04, duplicate=0.05))
+
+    late = [m for m in messages if m.verdict == VALID and m.event and m.event["occurred_at"] < BASE]
+    assert len(late) == 50
+    silver = set(expect(messages).silver_event_ids)
+    assert all(m.event is not None and m.event["event_id"] in silver for m in late)
+    assert expect(messages).quarantined[LATE] == 10
+
+
+def test_ingest_r18_late_changes_nothing_but_the_time() -> None:
+    """[INGEST-R18] 늦은 이벤트는 occurred_at만 바뀌고 나머지 필드와 보내는 순서는 그대로다."""
+    original = events()
+
+    backdated = sent_events(mixed(FaultRates(late=0.05)))
+
+    for before, after in zip(original, backdated, strict=True):
+        assert {**after, "occurred_at": before["occurred_at"]} == before
+
+
+def test_ingest_r18_rejects_rates_outside_the_range() -> None:
+    """[INGEST-R18] 0 미만이거나 유효한 이벤트보다 많은 늦은 이벤트 비율은 거부한다."""
+    with pytest.raises(FaultPlanError):
+        mixed(FaultRates(late=-0.1))
+    with pytest.raises(FaultPlanError):
+        mixed(FaultRates(late=0.9, violation=0.2))
+
+
+def test_ingest_r17_r18_zero_rates_keep_the_004_sequence() -> None:
+    """[INGEST-R17][INGEST-R18] 쏠림과 늦은 이벤트 비율이 0이면 004와 같은 메시지 열이 나온다."""
+    old = FaultRates(duplicate=0.05, out_of_order=0.1, violation=0.02, undecodable=0.001)
+    new = FaultRates(
+        duplicate=0.05, out_of_order=0.1, violation=0.02, undecodable=0.001, skew=0.0, late=0.0
+    )
+
+    assert mixed(new) == mixed(old)
+    assert not FaultRates().any
+    assert FaultRates(skew=0.5).any
+    assert FaultRates(late=0.05).any
+
+
+def test_ingest_r17_r18_other_faults_land_on_the_same_messages() -> None:
+    """[INGEST-R17][INGEST-R18] 쏠림과 늦은 이벤트를 켜도 다른 결함의 자리와 판정은 같다."""
+    old = mixed(FaultRates(duplicate=0.05, out_of_order=0.1, violation=0.02, undecodable=0.001))
+    new = mixed(
+        FaultRates(
+            duplicate=0.05, out_of_order=0.1, violation=0.02, undecodable=0.001, skew=0.5, late=0.05
+        )
+    )
+
+    assert [(m.key, m.verdict) for m in new] == [(m.key, m.verdict) for m in old]
 
 
 ALL = FaultRates(duplicate=0.05, out_of_order=0.1, violation=0.02, undecodable=0.001)

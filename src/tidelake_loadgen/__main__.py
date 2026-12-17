@@ -64,6 +64,13 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--undecodable-rate", type=float, default=0.0, help="해독할 수 없는 값으로 바꿀 비율"
     )
+    parser.add_argument("--skew-rate", type=float, default=0.0, help="상품 하나로 몰아 보낼 비율")
+    parser.add_argument(
+        "--late-rate",
+        type=float,
+        default=0.0,
+        help="발생 시각을 10~30분 과거로 옮겨 보낼 비율(판정 기간 안이라 유효하다)",
+    )
     parser.add_argument(
         "--expect-file",
         type=Path,
@@ -115,6 +122,8 @@ def main(
         out_of_order=args.out_of_order_rate,
         violation=args.violation_rate,
         undecodable=args.undecodable_rate,
+        skew=args.skew_rate,
+        late=args.late_rate,
     )
     messages: Iterable[Message]
     if rates.any or args.expect_file is not None:
