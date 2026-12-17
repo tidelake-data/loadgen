@@ -1,4 +1,4 @@
-"""전송 흐름과 명령의 검증(INGEST-R8~R10, R13~R16). Kafka 대신 가짜 전송기를 쓴다."""
+"""전송 흐름과 명령의 검증(INGEST-R8~R10, R13~R19). Kafka 대신 가짜 전송기를 쓴다."""
 
 import json
 from pathlib import Path
@@ -7,6 +7,7 @@ import pytest
 
 from tidelake_loadgen.__main__ import main
 from tidelake_loadgen.behavior import (
+    HOT_PRODUCT,
     UNDECODABLE,
     VALID,
     Message,
@@ -232,6 +233,20 @@ def test_ingest_r14_r15_command_mixes_disorder_violations_and_garbage() -> None:
     assert sum(1 for _, event in sender.sent if event["product_id"] is None) == 10
 
 
+def test_ingest_r17_r18_command_skews_products_and_backdates_events() -> None:
+    """[INGEST-R17][INGEST-R18] 명령의 비율 옵션이 상품을 몰고 늦은 이벤트를 섞는다."""
+    sender = FakeSender()
+
+    code = run(
+        ["--count", "1000", "--seed", "1", "--skew-rate", "0.5", "--late-rate", "0.05"], sender
+    )
+
+    assert code == 0
+    assert len(sender.sent) == 1000
+    assert sum(1 for _, event in sender.sent if event["product_id"] == HOT_PRODUCT) == 500
+    assert sum(1 for _, event in sender.sent if event["occurred_at"] < NOW) == 50
+
+
 def test_ingest_r16_command_writes_the_expected_result_file(tmp_path: Path) -> None:
     """[INGEST-R16] 요청하면 기대 결과를 파일로 남기고, 건수의 합이 보낸 메시지 수와 같다."""
     sender = FakeSender()
@@ -250,10 +265,12 @@ def test_ingest_r16_command_writes_the_expected_result_file(tmp_path: Path) -> N
     assert expected["quarantined"]["UNDECODABLE"] == 1
     total = len(expected["silver_event_ids"]) + sum(expected["quarantined"].values())
     assert total + expected["duplicates"] == expected["sent"]
+    counted = sum(row["event_count"] for row in expected["gold"]["behavior_counts_1m"])
+    assert counted == len(expected["silver_event_ids"])
 
 
 def test_ingest_r16_same_arguments_write_the_same_file(tmp_path: Path) -> None:
-    """[INGEST-R16] 시드와 비율이 같으면 보내는 때가 달라도 기대 결과 파일이 같다."""
+    """[INGEST-R16] 시드와 비율이 같으면 보내는 때가 달라도 silver와 격리의 기대 결과가 같다."""
     first, second = tmp_path / "a.json", tmp_path / "b.json"
     rates = ["--duplicate-rate", "0.05", "--violation-rate", "0.04"]
 
@@ -265,7 +282,11 @@ def test_ingest_r16_same_arguments_write_the_same_file(tmp_path: Path) -> None:
         FakeSenderOf,
     )
 
-    assert first.read_text(encoding="utf-8") == second.read_text(encoding="utf-8")
+    now = json.loads(first.read_text(encoding="utf-8"))
+    tomorrow = json.loads(second.read_text(encoding="utf-8"))
+    # gold의 값은 구간의 시각을 가지므로 보내는 때를 따라 달라진다(INGEST-R19).
+    assert now.pop("gold") != tomorrow.pop("gold")
+    assert now == tomorrow
 
 
 def FakeSenderOf(_settings: object) -> FakeSender:  # 전송기를 만드는 자리에 넣는 대역이다

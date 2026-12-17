@@ -55,6 +55,7 @@ source_modules = [
   "tidelake_loadgen.behavior.generate",
   "tidelake_loadgen.behavior.faults",
   "tidelake_loadgen.behavior.expect",
+  "tidelake_loadgen.behavior.aggregate",
   "tidelake_loadgen.behavior.send",
   "tidelake_loadgen.behavior.contract",
 ]

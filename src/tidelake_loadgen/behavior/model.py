@@ -4,7 +4,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from tidelake_loadgen.behavior.contract import UserBehaviorEvent
+from tidelake_loadgen.behavior.contract import (
+    BehaviorCount1m,
+    ProductActivity1m,
+    SessionFunnel,
+    UserBehaviorEvent,
+)
 
 # 파이프라인이 메시지에 내려야 할 판정. 사유 코드는 메인 레포 spec 004의 표와 같다.
 VALID: Final = "VALID"
@@ -14,6 +19,10 @@ MISSING_PRODUCT: Final = "MISSING_PRODUCT"
 INVALID_QUANTITY: Final = "INVALID_QUANTITY"
 FUTURE_TIMESTAMP: Final = "FUTURE_TIMESTAMP"
 LATE: Final = "LATE"
+
+# 쏠림을 만들 때 이벤트를 몰아 주는 상품(INGEST-R17).
+# 평소 상품 번호와 겹치지 않아 몰린 건수를 정확히 셀 수 있다.
+HOT_PRODUCT: Final = "product-hot"
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,16 +45,33 @@ class Plan:
 
 @dataclass(frozen=True, slots=True)
 class FaultRates:
-    """일부러 섞을 결함의 비율(0 이상 1 미만). 건수는 계획의 건수에 곱해 반올림한다."""
+    """일부러 섞을 결함의 비율(0 이상 1 미만). 건수는 계획의 건수에 곱해 반올림한다.
+
+    skew와 late는 격리되는 결함이 아니다. 유효한 이벤트의 상품과 발생 시각을 바꿔
+    집계가 쏠림과 늦은 이벤트를 견디는지 본다(INGEST-R17, R18).
+    """
 
     duplicate: float = 0.0
     out_of_order: float = 0.0
     violation: float = 0.0
     undecodable: float = 0.0
+    skew: float = 0.0
+    late: float = 0.0
+
+    @property
+    def each(self) -> tuple[float, ...]:
+        return (
+            self.duplicate,
+            self.out_of_order,
+            self.violation,
+            self.undecodable,
+            self.skew,
+            self.late,
+        )
 
     @property
     def any(self) -> bool:
-        return any((self.duplicate, self.out_of_order, self.violation, self.undecodable))
+        return any(self.each)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,13 +88,23 @@ class Message:
 
 
 @dataclass(frozen=True, slots=True)
+class Gold:
+    """gold 세 테이블에 있어야 할 행(INGEST-R19). 행은 계약의 타입이고 키 순서로 놓인다."""
+
+    behavior_counts_1m: tuple[BehaviorCount1m, ...]
+    product_activity_1m: tuple[ProductActivity1m, ...]
+    session_funnel: tuple[SessionFunnel, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Expected:
-    """보낸 메시지에 대해 파이프라인이 만들어야 할 결과(INGEST-R16)."""
+    """보낸 메시지에 대해 파이프라인이 만들어야 할 결과(INGEST-R16, R19)."""
 
     sent: int
     silver_event_ids: tuple[str, ...]
     quarantined: Mapping[str, int]
     duplicates: int
+    gold: Gold
 
 
 class FaultPlanError(ValueError):

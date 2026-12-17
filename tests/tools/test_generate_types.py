@@ -56,3 +56,46 @@ def test_render_maps_avro_types_to_python() -> None:
     assert "    at: int" in rendered
     assert "    note: str | None" in rendered
     assert "    kind: Kind" in rendered
+
+
+TABLE_SCHEMA = json.dumps(
+    {
+        "type": "record",
+        "name": "SampleCount",
+        "fields": [
+            {"name": "window_start", "type": {"type": "long", "logicalType": "timestamp-millis"}},
+            {"name": "kind", "type": "string"},
+            {"name": "event_count", "type": "long"},
+            {
+                "name": "first_at",
+                "type": ["null", {"type": "long", "logicalType": "timestamp-millis"}],
+                "default": None,
+            },
+        ],
+    }
+)
+
+
+def test_ingest_r19_render_adds_a_type_and_keys_for_every_table() -> None:
+    """[INGEST-R19] 테이블마다 행의 타입과 키 필드가 생성물에 들어간다."""
+    tables = [("gold.sample_counts", TABLE_SCHEMA, ["window_start", "kind"])]
+
+    rendered = generate_types.render(SCHEMA, "sample.v1", "id", "abc123", tables)
+
+    assert "class SampleCount(TypedDict):" in rendered
+    assert "    window_start: int" in rendered
+    assert "    event_count: int" in rendered
+    assert "    first_at: int | None" in rendered
+    assert '"gold.sample_counts": ("window_start", "kind"),' in rendered
+    compile(rendered, "contract.py", "exec")
+
+
+def test_ingest_r19_generated_contract_has_the_three_gold_tables() -> None:
+    """[INGEST-R19] 고정한 계약(0.3.0)에서 만든 생성물에 gold 테이블 셋의 키가 있다."""
+    from tidelake_loadgen.behavior import contract
+
+    assert contract.TABLE_KEYS == {
+        "gold.behavior_counts_1m": ("window_start", "event_type", "platform"),
+        "gold.product_activity_1m": ("window_start", "product_id"),
+        "gold.session_funnel": ("session_id",),
+    }
