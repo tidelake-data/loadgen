@@ -95,3 +95,24 @@ def test_ingest_r9_timestamps_start_at_base_and_never_go_back() -> None:
 
     assert stamps[0] >= BASE
     assert stamps == sorted(stamps)
+
+
+def test_ingest_r11_different_seeds_never_share_a_session_id() -> None:
+    """[INGEST-R11] 시드가 다른 실행은 세션 번호가 겹치지 않는다(실행마다 새 방문이다)."""
+    first = {event["session_id"] for event in generate(plan(seed=1, count=2_000))}
+    second = {event["session_id"] for event in generate(plan(seed=2, count=2_000))}
+
+    assert first.isdisjoint(second)
+
+
+def test_ingest_r11_session_id_carries_the_seed_and_the_user() -> None:
+    """[INGEST-R11] 세션 번호는 시드와 사용자를 담고, 한 사용자의 세션은 셋 이하다."""
+    events = list(generate(plan(seed=7, count=2_000)))
+
+    by_user: dict[str, set[str]] = {}
+    for event in events:
+        by_user.setdefault(event["user_id"], set()).add(event["session_id"])
+    for user, sessions in by_user.items():
+        number = user.removeprefix("user-")
+        assert all(session.startswith(f"session-7-{number}-") for session in sessions)
+        assert len(sessions) <= 3

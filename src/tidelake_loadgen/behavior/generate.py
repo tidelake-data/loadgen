@@ -32,7 +32,9 @@ def generate(plan: Plan) -> Iterator[UserBehaviorEvent]:
             # 기준 시각은 더하기만 한다. 기준 시각을 바꿔도 나머지 값은 달라지지 않는다.
             occurred_at=plan.base_time_ms + offset_ms,
             user_id=f"user-{user:06d}",
-            session_id=f"session-{user:06d}-{rng.randrange(SESSIONS_PER_USER)}",
+            # 시드를 넣어 실행마다 새 방문이 되게 한다. 다른 실행과 번호가 겹치면 gold 잡이
+            # 끝난 방문의 뒤늦은 이벤트로 보고 집계에 넣지 않는다(메인 레포 GOLD-R4).
+            session_id=f"session-{plan.seed}-{user:06d}-{rng.randrange(SESSIONS_PER_USER)}",
             product_id=f"product-{rng.randrange(plan.products):04d}",
             quantity=rng.randint(1, MAX_QUANTITY) if in_cart else None,
             platform=rng.choice(PLATFORMS),
