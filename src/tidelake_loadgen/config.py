@@ -27,3 +27,26 @@ class Settings:
             registry_user=env["SCHEMA_REGISTRY_USER"],
             registry_password=env["SCHEMA_REGISTRY_PASSWORD"],
         )
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseSettings:
+    """원천 DB(PostgreSQL)의 접속 정보. TLS로만 붙는다."""
+
+    host: str
+    port: int
+    name: str
+    user: str
+    password: str
+    ca_file: str
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "DatabaseSettings":
+        return cls(
+            host=env["COMMERCE_DB_HOST"],
+            port=int(env["COMMERCE_DB_PORT"]),
+            name=env["COMMERCE_DB_NAME"],
+            user=env["COMMERCE_DB_USER"],
+            password=env["COMMERCE_DB_PASSWORD"],
+            ca_file=env["COMMERCE_DB_CA_FILE"],
+        )

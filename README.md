@@ -37,6 +37,15 @@ uv run python -m tidelake_loadgen --count 30000 --rate 250
 
 끝나면 `acked=<건수> failed=<건수>` 한 줄을 출력한다.
 
+원천 DB(PostgreSQL)의 `products` 테이블에 삽입·수정·삭제를 만드는 명령은 따로 있다. 변경 데이터 수집(CDC) 경로의 입력이다. 시드가 같으면 같은 변경 열을 만들고, 이 실행이 넣은 상품만 고치고 지운다.
+
+```bash
+# 변경 10,000건(기본 비율은 삽입 3, 수정 6, 삭제 1)
+uv run python -m tidelake_loadgen.products --count 10000 --seed 1 --id-prefix run-1
+```
+
+끝나면 `inserted=<건수> updated=<건수> deleted=<건수>` 한 줄을 출력한다. 같은 접두사로 다시 실행하면 기본 키 오류로 멈추므로 실행마다 접두사를 바꾼다.
+
 ## 구조
 
 | 경로 | 내용 |
@@ -46,6 +55,8 @@ uv run python -m tidelake_loadgen --count 30000 --rate 250
 | `src/tidelake_loadgen/behavior/aggregate.py`, `expect.py` | 기대 결과 계산 |
 | `src/tidelake_loadgen/behavior/send.py`, `io.py` | 전송 흐름, Kafka와 스키마 레지스트리 어댑터 |
 | `src/tidelake_loadgen/behavior/contract.py` | 계약에서 생성한 타입(직접 고치지 않는다) |
+| `src/tidelake_loadgen/products/generate.py`, `apply.py` | 상품 변경 생성과 적용(입출력 없음) |
+| `src/tidelake_loadgen/products/io.py` | 원천 DB(PostgreSQL) 어댑터 |
 | `contracts.lock` | 맞추는 [contracts](https://github.com/tidelake-data/contracts)의 버전과 커밋 |
 
 ## 개발
