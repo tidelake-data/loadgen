@@ -20,9 +20,11 @@ from tidelake_loadgen.behavior import (
     Plan,
     SchemaNotRegisteredError,
     Sender,
+    Timing,
     expect,
     generate,
     inject,
+    paced,
     plain,
     send_all,
     to_json,
@@ -34,6 +36,8 @@ log = logging.getLogger("tidelake_loadgen")
 # 파이프라인은 발생 시각이 도착보다 5분 넘게 앞서면 격리한다. 발생 시각은 지금부터 앞으로 늘어나므로
 # 정상 이벤트가 거기에 걸리지 않게 여유를 두고 막는다.
 MAX_SPAN_FROM_NOW_MS = 240_000
+# 실제 시계와 기다림. 테스트는 대역을 넘긴다.
+REAL_TIMING = Timing(clock=time.monotonic, sleep=time.sleep)
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -72,6 +76,12 @@ def parse(argv: list[str]) -> argparse.Namespace:
         help="발생 시각을 10~30분 과거로 옮겨 보낼 비율(판정 기간 안이라 유효하다)",
     )
     parser.add_argument(
+        "--rate",
+        type=float,
+        default=None,
+        help="초당 보낼 건수의 상한. 주지 않으면 속도를 제한하지 않는다",
+    )
+    parser.add_argument(
         "--expect-file",
         type=Path,
         default=None,
@@ -104,6 +114,7 @@ def main(
     env: Mapping[str, str],
     clock_ms: Callable[[], int],
     make_sender: Callable[[Settings], Sender],
+    timing: Timing = REAL_TIMING,
 ) -> int:
     args = parse(argv)
     base = clock_ms() if args.base_time_ms is None else args.base_time_ms
@@ -117,6 +128,8 @@ def main(
         return refused(
             f"발생 시각이 지금보다 최대 {plan.max_span_ms}ms 앞선다. --mean-interval-ms를 줄인다"
         )
+    if args.rate is not None and args.rate <= 0:
+        return refused(f"--rate는 0보다 커야 한다(받은 값: {args.rate})")
     rates = FaultRates(
         duplicate=args.duplicate_rate,
         out_of_order=args.out_of_order_rate,
@@ -140,8 +153,11 @@ def main(
     if args.ids_file is not None:
         # 하나도 보내지 못해도 빈 파일은 남긴다. 검증 쪽이 "0건"과 "파일 없음"을 가르지 않아도 된다.
         args.ids_file.write_text("", encoding="utf-8")
+    outgoing = recorded(messages, args.ids_file)
+    if args.rate is not None:
+        outgoing = paced(outgoing, args.rate, timing)
     try:
-        report = send_all(recorded(messages, args.ids_file), sender)
+        report = send_all(outgoing, sender)
     except SchemaNotRegisteredError as error:
         return refused(f"등록된 스키마가 없다({error})")
     sys.stdout.write(f"acked={report.acked} failed={report.failed}\n")

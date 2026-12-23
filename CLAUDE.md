@@ -26,6 +26,7 @@ uv run python -m tidelake_loadgen --count 1000 --seed 1   # 접속 정보는 환
 uv run python -m tidelake_loadgen --count 10000 --duplicate-rate 0.05 --out-of-order-rate 0.1 \
   --violation-rate 0.02 --undecodable-rate 0.001 --skew-rate 0.5 --late-rate 0.05 \
   --expect-file expected.json                             # 결함, 상품 쏠림, 늦은 이벤트를 섞고 기대 결과를 남긴다
+uv run python -m tidelake_loadgen --count 30000 --rate 250  # 초당 250건을 넘지 않게 보낸다(보내는 도중의 장애 검증용)
 uv run pytest                                              # 테스트와 커버리지 하한(90%, 분기 포함)
 uv run mypy && ruff check . && ruff format --check .
 uv run lint-imports                                        # 의존 방향 검사

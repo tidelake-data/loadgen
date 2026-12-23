@@ -1,4 +1,4 @@
-"""전송 흐름과 명령의 검증(INGEST-R8~R10, R13~R19). Kafka 대신 가짜 전송기를 쓴다."""
+"""전송 흐름과 명령의 검증(INGEST-R8~R10, R13~R20). Kafka 대신 가짜 전송기를 쓴다."""
 
 import json
 from pathlib import Path
@@ -14,8 +14,10 @@ from tidelake_loadgen.behavior import (
     Plan,
     SchemaNotRegisteredError,
     SendReport,
+    Timing,
     UserBehaviorEvent,
     generate,
+    paced,
     plain,
     send_all,
 )
@@ -334,3 +336,77 @@ def test_command_allows_a_long_plan_when_the_base_time_is_given() -> None:
 
     assert code == 0
     assert len(sender.sent) == 30_000
+
+
+class FakeTime:
+    """시계와 기다림의 대역. 기다린 만큼만 시각이 간다."""
+
+    def __init__(self, step: float = 0.0) -> None:
+        self.now = 1000.0
+        self.step = step
+        self.sleeps: list[float] = []
+
+    def clock(self) -> float:
+        # step을 주면 시계를 볼 때마다 그만큼 지나 있다(보내는 쪽이 느린 경우).
+        self.now += self.step
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+    @property
+    def timing(self) -> Timing:
+        return Timing(clock=self.clock, sleep=self.sleep)
+
+
+def test_ingest_r20_paced_send_takes_at_least_count_over_rate() -> None:
+    """[INGEST-R20] 속도를 주면 보내는 데 걸린 시간이 건수 / 초당 건수보다 짧지 않다."""
+    fake = FakeTime()
+    sender = FakeSender()
+
+    report = send_all(paced(plain(events(100)), 50, fake.timing), sender)
+
+    assert report == SendReport(acked=100, failed=0)
+    assert fake.now - 1000.0 == pytest.approx(100 / 50)
+    assert all(seconds > 0 for seconds in fake.sleeps)
+
+
+def test_ingest_r20_paced_send_does_not_wait_when_it_is_already_behind() -> None:
+    """[INGEST-R20] 정한 속도보다 이미 느리면 기다리지 않고 보낸다."""
+    fake = FakeTime(step=1.0)
+    sender = FakeSender()
+
+    send_all(paced(plain(events(20)), 50, fake.timing), sender)
+
+    assert len(sender.sent) == 20
+    assert fake.sleeps == []
+
+
+def test_ingest_r20_command_paces_without_changing_the_events() -> None:
+    """[INGEST-R20] `--rate`를 줘도 보내는 이벤트 열은 같고, 주지 않으면 기다리지 않는다."""
+    arguments = ["--count", "200", "--seed", "5", "--base-time-ms", "1797292800000"]
+    unpaced, paced_sender = FakeSender(), FakeSender()
+    idle, fake = FakeTime(), FakeTime()
+
+    main(arguments, ENV, lambda: 0, lambda _: unpaced, idle.timing)
+    code = main([*arguments, "--rate", "100"], ENV, lambda: 0, lambda _: paced_sender, fake.timing)
+
+    assert code == 0
+    assert paced_sender.sent == unpaced.sent
+    assert idle.sleeps == []
+    assert fake.now - 1000.0 >= 200 / 100
+
+
+@pytest.mark.parametrize("rate", ["0", "-5"])
+def test_ingest_r20_command_refuses_a_rate_that_is_not_positive(
+    rate: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """[INGEST-R20] 0 이하의 속도는 보내지 않고 실패한다."""
+    sender = FakeSender()
+
+    code = main(["--count", "10", "--rate", rate], ENV, lambda: 0, lambda _: sender)
+
+    assert code == 1
+    assert sender.sent == []
+    assert capsys.readouterr().out.strip() == "acked=0 failed=0"
