@@ -23,7 +23,7 @@ from tidelake_loadgen.behavior.model import (
     SchemaNotRegisteredError,
     SendReport,
 )
-from tidelake_loadgen.behavior.send import Sender, send_all
+from tidelake_loadgen.behavior.send import Sender, Timing, paced, send_all
 
 __all__ = [
     "DUPLICATE",
@@ -46,11 +46,13 @@ __all__ = [
     "SchemaNotRegisteredError",
     "SendReport",
     "Sender",
+    "Timing",
     "UserBehaviorEvent",
     "aggregate",
     "expect",
     "generate",
     "inject",
+    "paced",
     "plain",
     "send_all",
     "to_json",
