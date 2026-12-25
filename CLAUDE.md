@@ -16,6 +16,11 @@
 | `src/tidelake_loadgen/behavior/send.py` | 전송 흐름과 전송기 인터페이스 |
 | `src/tidelake_loadgen/behavior/io.py` | Kafka와 스키마 레지스트리 어댑터 |
 | `src/tidelake_loadgen/behavior/contract.py` | 계약에서 생성한 타입(이벤트와 gold 테이블의 행). 직접 고치지 않는다 |
+| `src/tidelake_loadgen/commerce/__main__.py` | 원천 DB 테이블 셋(`products`, `customers`, `orders`) 변경 명령의 진입점. 결과는 테이블마다 `<테이블> inserted=N updated=N deleted=N` 한 줄 |
+| `src/tidelake_loadgen/commerce/model.py` | 테이블, 행, 변경, 변경 비율, 건수 값 객체 |
+| `src/tidelake_loadgen/commerce/generate.py` | 변경 생성(상품→회원→주문 순, 주문은 살아 있는 회원·상품만 가리킨다). 입출력, 시계, 전역 난수 없음 |
+| `src/tidelake_loadgen/commerce/apply.py` | 변경 적용 흐름과 저장소 인터페이스 |
+| `src/tidelake_loadgen/commerce/io.py` | PostgreSQL 어댑터(`psycopg.sql`로 문장 생성). 커버리지에서 뺐다 |
 | `contracts.lock` | 맞추는 `contracts`의 버전과 커밋 |
 | `tools/generate_types.py` | 고정한 커밋의 스키마에서 타입을 생성 |
 

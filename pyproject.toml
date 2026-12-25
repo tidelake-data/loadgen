@@ -36,7 +36,7 @@ addopts = "--cov=tidelake_loadgen --cov=tools --cov-branch --cov-report=term-mis
 [tool.coverage.run]
 # Kafka와 레지스트리에 붙는 어댑터는 실제 클러스터에서 검증한다(메인 레포 e2e, INGEST-R8~R10).
 # 판정 로직을 두지 않는 얇은 계층이라 단위 테스트 대상에서 뺀다.
-omit = ["src/tidelake_loadgen/behavior/io.py", "src/tidelake_loadgen/products/io.py"]
+omit = ["src/tidelake_loadgen/behavior/io.py", "src/tidelake_loadgen/commerce/io.py"]
 
 [tool.mypy]
 strict = true
@@ -64,11 +64,11 @@ source_modules = [
 forbidden_modules = ["tidelake_loadgen.behavior.io", "confluent_kafka"]
 
 [[tool.importlinter.contracts]]
-name = "상품 변경의 핵심 로직은 입출력 어댑터와 DB 클라이언트를 모른다"
+name = "원천 테이블 변경의 핵심 로직은 입출력 어댑터와 DB 클라이언트를 모른다"
 type = "forbidden"
 source_modules = [
-  "tidelake_loadgen.products.generate",
-  "tidelake_loadgen.products.apply",
-  "tidelake_loadgen.products.model",
+  "tidelake_loadgen.commerce.generate",
+  "tidelake_loadgen.commerce.apply",
+  "tidelake_loadgen.commerce.model",
 ]
-forbidden_modules = ["tidelake_loadgen.products.io", "psycopg"]
+forbidden_modules = ["tidelake_loadgen.commerce.io", "psycopg"]
