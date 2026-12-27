@@ -7,7 +7,7 @@ from collections import Counter
 
 import pytest
 
-from tidelake_loadgen.commerce import TABLES, Change, Mix, Row, Table, apply_all, changes
+from tidelake_loadgen.commerce import TABLES, Change, Mix, Row, Stamp, Table, apply_all, changes
 from tidelake_loadgen.commerce.__main__ import main
 from tidelake_loadgen.pacing import Timing
 
@@ -28,7 +28,8 @@ class FakeStore:
         self.rows: dict[Table, dict[str, Row]] = {table: {} for table in TABLES}
         self.applied: list[Change] = []
 
-    def apply(self, change: Change) -> None:
+    def apply(self, change: Change) -> Stamp:
+        """시각은 이력 테스트(test_history.py)가 본다. 여기서는 시각 없이 돌려준다."""
         self.applied.append(change)
         rows = self.rows[change.row.table]
         if change.kind == "insert":
@@ -39,6 +40,7 @@ class FakeStore:
             rows[change.row.key] = change.row
         else:
             del rows[change.row.key]
+        return Stamp()
 
 
 def kinds(found: list[Change], table: Table | None = None) -> Counter[str]:
@@ -154,11 +156,33 @@ def test_cdc_r9_updates_change_the_row_and_keep_its_key() -> None:
                 if old != new
             ]
             assert len(differing) == 1
-            assert differing[0] in {"price", "status", "grade"}
+            assert differing[0] in {"price", "status", "grade", "category"}
             repeated += 1
         latest[change.row.key] = change.row
 
     assert repeated > len(latest)
+
+
+def test_enrich_r17_product_updates_also_change_the_category() -> None:
+    """[ENRICH-R17] 상품 수정은 status, 가격과 함께 category도 바꾼다.
+
+    결합 결과가 시점에 따라 달라지는지 e2e가 검증할 수 있게 한다. 바뀐 category는 정해진 값 안이다.
+    """
+    found = list(changes(600, seed=11, mix=Mix(insert=0.2, update=0.8, delete=0.0), prefix="p"))
+    latest: dict[str, Row] = {}
+    changed: Counter[str] = Counter()
+    for change in found:
+        before = latest.get(change.row.key)
+        if change.kind == "update" and change.row.table == "products" and before is not None:
+            for (name, old), (_, new) in zip(before.values, change.row.values, strict=True):
+                if old != new:
+                    changed[name] += 1
+        latest[change.row.key] = change.row
+
+    assert set(changed) == {"category", "price", "status"}
+    assert min(changed.values()) > 50
+    categories = {row.get("category") for row in latest.values() if row.table == "products"}
+    assert categories <= {"books", "fashion", "electronics", "grocery", "beauty", "sports"}
 
 
 def test_cdc_r9_keys_carry_the_prefix_and_values_fit_the_contract() -> None:

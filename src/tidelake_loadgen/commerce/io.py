@@ -6,13 +6,16 @@ from typing import Any, Self
 import psycopg
 from psycopg import sql
 
+from tidelake_loadgen.commerce.apply import stamp
 from tidelake_loadgen.commerce.model import (
     INSERT_TIME_COLUMNS,
     KEY_COLUMN,
+    RETURNED_TIME_COLUMNS,
     UPDATE_TIME_COLUMN,
     Change,
     ColumnChange,
     Row,
+    Stamp,
 )
 from tidelake_loadgen.config import DatabaseSettings
 
@@ -24,13 +27,21 @@ def _table(row: Row) -> sql.Composed:
     return sql.SQL("public.{}").format(sql.Identifier(row.table))
 
 
+def _returning(row: Row) -> sql.Composed:
+    """DB가 정한 시각을 돌려받는다. 이력 파일이 그 값을 남긴다(ENRICH-R14)."""
+    return sql.SQL(" RETURNING {}").format(
+        COMMA.join(sql.Identifier(name) for name in RETURNED_TIME_COLUMNS[row.table])
+    )
+
+
 def insert(row: Row) -> tuple[sql.Composed, tuple[object, ...]]:
     names = [KEY_COLUMN[row.table], *(name for name, _ in row.values)]
     times = INSERT_TIME_COLUMNS[row.table]
-    statement = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+    statement = sql.SQL("INSERT INTO {} ({}) VALUES ({}){}").format(
         _table(row),
         COMMA.join(sql.Identifier(name) for name in (*names, *times)),
         COMMA.join([*(sql.Placeholder() for _ in names), *(NOW for _ in times)]),
+        _returning(row),
     )
     return statement, (row.key, *(value for _, value in row.values))
 
@@ -40,8 +51,11 @@ def update(row: Row) -> tuple[sql.Composed, tuple[object, ...]]:
         *(sql.SQL("{} = %s").format(sql.Identifier(name)) for name, _ in row.values),
         sql.SQL("{} = now()").format(sql.Identifier(UPDATE_TIME_COLUMN)),
     ]
-    statement = sql.SQL("UPDATE {} SET {} WHERE {} = %s").format(
-        _table(row), COMMA.join(assignments), sql.Identifier(KEY_COLUMN[row.table])
+    statement = sql.SQL("UPDATE {} SET {} WHERE {} = %s{}").format(
+        _table(row),
+        COMMA.join(assignments),
+        sql.Identifier(KEY_COLUMN[row.table]),
+        _returning(row),
     )
     return statement, (*(value for _, value in row.values), row.key)
 
@@ -93,10 +107,16 @@ class PostgresStore:
     def __init__(self, settings: DatabaseSettings) -> None:
         self._connection: psycopg.Connection[Any] = _connect(settings)
 
-    def apply(self, change: Change) -> None:
+    def apply(self, change: Change) -> Stamp:
         build = {"insert": insert, "update": update, "delete": delete}[change.kind]
         statement, parameters = build(change.row)
-        self._connection.execute(statement, parameters)
+        cursor = self._connection.execute(statement, parameters)
+        if change.kind == "delete":
+            return Stamp()
+        returned = cursor.fetchone()
+        if returned is None:
+            raise LookupError(f"{change.row.table} {change.row.key}에 {change.kind}할 행이 없다")
+        return stamp(RETURNED_TIME_COLUMNS[change.row.table], returned)
 
     def __enter__(self) -> Self:
         return self

@@ -90,7 +90,7 @@ def test_cdcops_r3_render_sources_adds_change_types_topics_and_columns() -> None
 
 
 def test_cdcops_r3_generated_source_contract_has_the_three_tables() -> None:
-    """[CDCOPS-R3] 고정한 계약(0.6.0)에서 만든 생성물에 원천 테이블 셋의 토픽과 컬럼이 있다."""
+    """[CDCOPS-R3] 고정한 계약(0.7.0)에서 만든 생성물에 원천 테이블 셋의 토픽과 컬럼이 있다."""
     from tidelake_loadgen.commerce import contract
 
     assert contract.CHANGE_TOPICS == {
@@ -152,11 +152,49 @@ def test_ingest_r19_render_adds_a_type_and_keys_for_every_table() -> None:
 
 
 def test_ingest_r19_generated_contract_has_the_three_gold_tables() -> None:
-    """[INGEST-R19] 고정한 계약(0.6.0)에서 만든 생성물에 gold 테이블 셋의 키가 있다."""
+    """[INGEST-R19] 고정한 계약(0.7.0)에서 만든 생성물에 gold 테이블 셋의 키가 있다."""
     from tidelake_loadgen.behavior import contract
 
-    assert contract.TABLE_KEYS == {
+    assert {
         "gold.behavior_counts_1m": ("window_start", "event_type", "platform"),
         "gold.product_activity_1m": ("window_start", "product_id"),
         "gold.session_funnel": ("session_id",),
-    }
+    }.items() <= contract.TABLE_KEYS.items()
+
+
+def test_enrich_r16_render_adds_the_version_column_of_every_table() -> None:
+    """[ENRICH-R16] 테이블마다 버전 컬럼이 생성물에 들어간다. 적지 않은 테이블은 event_count다."""
+    tables = [
+        ("gold.sample_counts", TABLE_SCHEMA, ["window_start", "kind"]),
+        ("gold.sample_sums", TABLE_SCHEMA, ["window_start"]),
+    ]
+
+    rendered = generate_types.render(
+        SCHEMA, "sample.v1", "id", "abc123", tables, {"gold.sample_sums": "first_at"}
+    )
+
+    assert "TABLE_VERSIONS: Final = {" in rendered
+    assert '    "gold.sample_counts": "event_count",' in rendered
+    assert '    "gold.sample_sums": "first_at",' in rendered
+    compile(rendered, "contract.py", "exec")
+
+
+def test_enrich_r16_generated_contract_has_category_activity_and_its_version() -> None:
+    """[ENRICH-R16] 계약 0.7.0의 생성물에 gold.category_activity_1m의 행, 키, 버전이 있다."""
+    from tidelake_loadgen.behavior import contract
+
+    assert contract.TABLE_KEYS["gold.category_activity_1m"] == ("window_start", "category")
+    assert contract.TABLE_VERSIONS["gold.category_activity_1m"] == "emitted_at"
+    assert contract.TABLE_VERSIONS["gold.session_funnel"] == "event_count"
+    assert list(contract.CategoryActivity1m.__annotations__) == [
+        "window_start",
+        "category",
+        "view_count",
+        "click_count",
+        "add_to_cart_count",
+        "add_amount",
+        "event_count",
+        "order_count",
+        "order_amount",
+        "emitted_at",
+    ]

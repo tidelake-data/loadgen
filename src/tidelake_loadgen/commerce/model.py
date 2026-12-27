@@ -24,6 +24,10 @@ INSERT_TIME_COLUMNS: Mapping[Table, tuple[str, ...]] = {
     "orders": ("ordered_at", "updated_at"),
 }
 UPDATE_TIME_COLUMN = "updated_at"
+# 넣거나 고친 뒤 `RETURNING`으로 돌려받는 시각 컬럼(ENRICH-R14). 주문의 ordered_at은 고쳐도
+# 그대로지만
+# 한 줄만 읽어도 주문의 시각을 알 수 있게 수정에서도 돌려받는다.
+RETURNED_TIME_COLUMNS: Mapping[Table, tuple[str, ...]] = INSERT_TIME_COLUMNS
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +62,14 @@ class Row:
             self.key,
             tuple((name, value if name == column else old) for name, old in self.values),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class Stamp:
+    """DB가 변경을 받으며 정한 시각(UTC 기준 마이크로초). 삭제에는 없다(ENRICH-R14)."""
+
+    updated_at: int | None = None
+    ordered_at: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

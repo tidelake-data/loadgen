@@ -36,6 +36,9 @@ class Plan:
     products: int = 500
     # 이벤트 사이의 평균 간격. 발생 시각은 기준 시각에서 이 간격으로 늘어난다.
     mean_interval_ms: int = 10
+    # 상품을 고를 목록. 비어 있으면 `product-0000`부터 products개의 번호에서 고른다.
+    # 원천 DB에 실제로 있는 상품을 주면 이벤트에 그 시점의 상품 정보를 붙일 수 있다(ENRICH-R15).
+    product_ids: tuple[str, ...] = ()
 
     @property
     def max_span_ms(self) -> int:

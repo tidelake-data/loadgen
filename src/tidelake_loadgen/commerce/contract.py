@@ -1,4 +1,4 @@
-"""contracts ac654eb7b2fb의 sources.toml과 변경 레코드에서 생성했다. 직접 고치지 않는다.
+"""contracts 5ebec3e2787a의 sources.toml과 변경 레코드에서 생성했다. 직접 고치지 않는다.
 
 다시 만들기: uv run python tools/generate_types.py
 """

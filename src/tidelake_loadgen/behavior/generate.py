@@ -35,8 +35,18 @@ def generate(plan: Plan) -> Iterator[UserBehaviorEvent]:
             # 시드를 넣어 실행마다 새 방문이 되게 한다. 다른 실행과 번호가 겹치면 gold 잡이
             # 끝난 방문의 뒤늦은 이벤트로 보고 집계에 넣지 않는다(메인 레포 GOLD-R4).
             session_id=f"session-{plan.seed}-{user:06d}-{rng.randrange(SESSIONS_PER_USER)}",
-            product_id=f"product-{rng.randrange(plan.products):04d}",
+            product_id=_product(plan, rng),
             quantity=rng.randint(1, MAX_QUANTITY) if in_cart else None,
             platform=rng.choice(PLATFORMS),
         )
         offset_ms += rng.randint(0, 2 * plan.mean_interval_ms)
+
+
+def _product(plan: Plan, rng: random.Random) -> str:
+    """목록이 있으면 목록에서, 없으면 번호에서 고른다.
+
+    난수를 한 번 쓰는 것은 같아 다른 값이 그대로다.
+    """
+    if plan.product_ids:
+        return plan.product_ids[rng.randrange(len(plan.product_ids))]
+    return f"product-{rng.randrange(plan.products):04d}"

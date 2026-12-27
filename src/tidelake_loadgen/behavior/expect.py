@@ -9,9 +9,23 @@ from tidelake_loadgen.behavior.contract import UserBehaviorEvent
 from tidelake_loadgen.behavior.model import DUPLICATE, VALID, Expected, Message
 
 
+def silver(messages: Iterable[Message]) -> list[UserBehaviorEvent]:
+    """silver에 있어야 할 이벤트를 보내는 순서대로 돌려준다(유효한 메시지의 이벤트, ENRICH-R15)."""
+    return [
+        message.event
+        for message in messages
+        if message.verdict == VALID and message.event is not None
+    ]
+
+
+def to_lines(events: Iterable[UserBehaviorEvent]) -> str:
+    """이벤트 파일의 내용. 한 줄에 이벤트 JSON 하나다(필드는 계약의 이벤트와 같다, ENRICH-R15)."""
+    return "".join(json.dumps(event, ensure_ascii=False) + "\n" for event in events)
+
+
 def expect(messages: Iterable[Message]) -> Expected:
     """silver의 event_id, 사유별 격리 건수, 중복 건수를 세고 gold의 기대 값을 계산한다."""
-    silver: list[UserBehaviorEvent] = []
+    kept: list[UserBehaviorEvent] = []
     quarantined: collections.Counter[str] = collections.Counter()
     duplicates = 0
     sent = 0
@@ -20,16 +34,16 @@ def expect(messages: Iterable[Message]) -> Expected:
         if message.verdict == DUPLICATE:
             duplicates += 1
         elif message.verdict == VALID and message.event is not None:
-            silver.append(message.event)
+            kept.append(message.event)
         else:
             quarantined[message.verdict] += 1
     return Expected(
         sent=sent,
-        silver_event_ids=tuple(sorted(event["event_id"] for event in silver)),
+        silver_event_ids=tuple(sorted(event["event_id"] for event in kept)),
         quarantined=dict(quarantined),
         duplicates=duplicates,
         # gold는 silver를 읽어 만들므로 silver에 있어야 할 이벤트만 센다.
-        gold=aggregate(silver),
+        gold=aggregate(kept),
     )
 
 
