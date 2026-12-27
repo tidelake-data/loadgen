@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,8 @@ SOURCES_TARGET = ROOT / "src/tidelake_loadgen/commerce/contract.py"
 TOPIC = "commerce.behavior.v1"
 # ruff.toml의 줄 길이. 생성물도 ruff format 검사를 통과해야 한다.
 LINE_LENGTH = 100
+# tables.toml에 version이 없는 테이블의 버전 컬럼(contracts의 규칙, ENRICH-R10).
+DEFAULT_VERSION = "event_count"
 PRIMITIVES = {"string": "str", "int": "int", "long": "int", "boolean": "bool", "double": "float"}
 
 
@@ -52,8 +54,12 @@ def render(
     key_field: str,
     commit: str,
     tables: Sequence[tuple[str, str, Sequence[str]]] = (),
+    versions: Mapping[str, str] | None = None,
 ) -> str:
-    """토픽의 이벤트 타입과, 테이블(이름, 스키마, 키 필드)마다 행의 타입을 만든다."""
+    """토픽의 이벤트 타입과, 테이블(이름, 스키마, 키 필드)마다 행의 타입을 만든다.
+
+    versions는 테이블 이름 → 버전 컬럼이다. 적지 않은 테이블은 event_count다(ENRICH-R10).
+    """
     schema = json.loads(schema_text)
     literals: dict[str, list[str]] = {}
     event_class = record_class(schema, literals)
@@ -89,7 +95,21 @@ def render(
             # 키가 하나면 튜플이 되게 쉼표를 붙인다.
             lines.append(f'    "{name}": ({joined}{"," if len(keys) == 1 else ""}),')
         lines.append("}")
+        lines += _versions(tables, versions or {})
     return "\n".join(lines) + "\n"
+
+
+def _versions(
+    tables: Sequence[tuple[str, str, Sequence[str]]], versions: Mapping[str, str]
+) -> list[str]:
+    """테이블마다 ClickHouse 사본이 키마다 남길 행을 가리는 컬럼(tables.toml의 version)."""
+    lines = [
+        "",
+        "# 테이블 이름 → 버전 컬럼(tables.toml의 version, 없으면 event_count).",
+        "TABLE_VERSIONS: Final = {",
+    ]
+    lines += [f'    "{name}": "{versions.get(name, DEFAULT_VERSION)}",' for name, _, _ in tables]
+    return [*lines, "}"]
 
 
 def _tuple_entry(name: str, items: Sequence[str]) -> list[str]:
@@ -155,7 +175,8 @@ def generate(root: Path, contracts: Path) -> str:
         (name, contract_file(contracts, commit, meta["schema"]), meta["key"])
         for name, meta in listed.items()
     ]
-    return render(schema, TOPIC, topic["key"], commit[:12], tables)
+    versions = {name: meta["version"] for name, meta in listed.items() if "version" in meta}
+    return render(schema, TOPIC, topic["key"], commit[:12], tables, versions)
 
 
 def generate_sources(root: Path, contracts: Path) -> str:

@@ -90,3 +90,28 @@ ignore_imports = [
   "tidelake_loadgen.commerce.faults -> tidelake_loadgen.commerce.faults_io",
   "tidelake_loadgen.commerce.schema -> tidelake_loadgen.commerce.io",
 ]
+
+[[tool.importlinter.contracts]]
+name = "기대 행 계산과 이력 형식은 입출력 어댑터와 DB·Kafka 클라이언트를 모른다(ENRICH-R16)"
+type = "forbidden"
+source_modules = [
+  "tidelake_loadgen.enrich.expect",
+  "tidelake_loadgen.enrich.parse",
+  "tidelake_loadgen.history",
+]
+forbidden_modules = [
+  "tidelake_loadgen.behavior.io",
+  "tidelake_loadgen.commerce",
+  "psycopg",
+  "confluent_kafka",
+]
+
+[[tool.importlinter.contracts]]
+name = "공용 이력 형식은 기능 패키지를 모른다"
+type = "forbidden"
+source_modules = ["tidelake_loadgen.history"]
+forbidden_modules = [
+  "tidelake_loadgen.behavior",
+  "tidelake_loadgen.commerce",
+  "tidelake_loadgen.enrich",
+]

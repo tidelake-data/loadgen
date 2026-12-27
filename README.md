@@ -60,6 +60,25 @@ uv run python -m tidelake_loadgen.commerce.schema drop --table products --column
 
 결함 레코드의 메시지 키는 `fault-<시드>-<번호>`다. CDC 토픽은 압축 토픽이라 키 없는 메시지를 받지 않는다.
 
+이벤트에 그 시점의 상품 정보를 붙인 지표(`gold.category_activity_1m`)를 검증할 때는 세 명령을 잇는다.
+
+```bash
+# 1. 원천 변경을 적용하며 변경마다 종류, 키, 값, DB가 정한 시각을 한 줄씩 남긴다(적용할 때마다 바로 쓴다)
+uv run python -m tidelake_loadgen.commerce --count 3000 --id-prefix run-7 --rate 60 \
+  --history-file history.jsonl
+# 2. 이력에 있는 상품을 목록으로 이벤트를 보내고, silver에 있어야 할 이벤트를 남긴다
+uv run python -m tidelake_loadgen --count 10000 --base-time-ms 1797292800000 \
+  --products-file products.txt --events-file events.jsonl --skew-rate 0.5 --late-rate 0.05
+# 3. 두 파일에서 이벤트 시각 기준으로 상품 정보를 붙인 기대 행을 계산한다(결과 한 줄: rows=<행 수>)
+uv run python -m tidelake_loadgen.enrich --events-file events.jsonl --history-file history.jsonl \
+  --expect-file expected.json
+```
+
+- 이력 파일(`--history-file`): 한 줄에 JSON 하나다. 필드는 `table`, `kind`(`insert`·`update`·`delete`), `key`, `values`(키와 시각을 뺀 컬럼), `updated_at`, `ordered_at`이다. 시각은 DB가 `RETURNING`으로 돌려준 값을 UTC 기준 마이크로초 정수로 쓰고, 삭제 줄과 상품·회원 줄의 `ordered_at`은 `null`이다. 줄 순서는 적용(커밋) 순서다.
+- 상품 목록(`--products-file`): 한 줄에 `product_id` 하나다. 빈 줄은 무시하고, 목록이 비어 있으면 보내지 않는다.
+- 이벤트 파일(`--events-file`): 한 줄에 계약의 이벤트(`UserBehaviorEvent`) JSON 하나다. 중복으로 다시 보낸 것, 격리될 것, 해독할 수 없는 것은 빠진다.
+- 기대 파일(`--expect-file`): `{"gold.category_activity_1m": [행, ...]}`이다. 행은 계약의 필드 순서이고 버전 컬럼 `emitted_at`은 뺀다. 모든 값이 0인 행은 없다. `--events-file`과 `--history-file`은 여러 번 줄 수 있고, 이력은 준 순서가 적용 순서다.
+
 ## 구조
 
 | 경로 | 내용 |
@@ -69,11 +88,14 @@ uv run python -m tidelake_loadgen.commerce.schema drop --table products --column
 | `src/tidelake_loadgen/behavior/aggregate.py`, `expect.py` | 기대 결과 계산 |
 | `src/tidelake_loadgen/behavior/send.py`, `io.py` | 전송 흐름, Kafka와 스키마 레지스트리 어댑터 |
 | `src/tidelake_loadgen/behavior/contract.py` | 계약에서 생성한 타입(직접 고치지 않는다) |
-| `src/tidelake_loadgen/commerce/generate.py`, `apply.py` | 원천 테이블 셋의 변경 생성과 적용(입출력 없음) |
+| `src/tidelake_loadgen/commerce/generate.py`, `apply.py` | 원천 테이블 셋의 변경 생성과 적용, 이력 줄 만들기(입출력 없음) |
 | `src/tidelake_loadgen/commerce/io.py` | 원천 DB(PostgreSQL) 어댑터 |
 | `src/tidelake_loadgen/commerce/faults.py`, `faults_io.py` | CDC 토픽의 결함 레코드 생성(입출력 없음)과 Kafka 어댑터 |
 | `src/tidelake_loadgen/commerce/schema.py` | 원천 테이블의 계약 밖 컬럼 추가·삭제 명령 |
 | `src/tidelake_loadgen/commerce/contract.py` | 계약에서 생성한 변경 레코드 타입, 토픽, 컬럼(직접 고치지 않는다) |
+| `src/tidelake_loadgen/history.py` | 원천 변경 이력 파일의 한 줄 형식(쓰기와 읽기) |
+| `src/tidelake_loadgen/enrich/expect.py`, `parse.py` | 이벤트와 이력에서 `gold.category_activity_1m` 기대 행 계산(입출력 없음) |
+| `src/tidelake_loadgen/enrich/__main__.py` | 기대 행 계산 명령의 진입점 |
 | `contracts.lock` | 맞추는 [contracts](https://github.com/tidelake-data/contracts)의 버전과 커밋 |
 
 ## 개발
