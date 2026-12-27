@@ -1,6 +1,7 @@
 """진입점. 원천 DB의 테이블 셋(products, customers, orders)에 변경을 만든다.
 
     uv run python -m tidelake_loadgen.commerce --count 10000 --seed 1 --id-prefix run-1
+    uv run python -m tidelake_loadgen.commerce --count 10000 --id-prefix run-2 --rate 100
 
 `--count`는 테이블마다의 변경 수다. 결과는 표준 출력에 테이블마다 한 줄
 (`<테이블> inserted=<건수> updated=<건수> deleted=<건수>`)로 낸다.
@@ -12,14 +13,18 @@ import argparse
 import logging
 import os
 import sys
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
 
 from tidelake_loadgen.commerce.apply import Store, apply_all
 from tidelake_loadgen.commerce.generate import changes
-from tidelake_loadgen.commerce.model import TABLES, Counts, Mix, Table
+from tidelake_loadgen.commerce.model import TABLES, Change, Counts, Mix, Table
 from tidelake_loadgen.config import DatabaseSettings
+from tidelake_loadgen.pacing import Timing, paced
 
 log = logging.getLogger("tidelake_loadgen.commerce")
+# 실제 시계와 기다림. 테스트는 대역을 넘긴다.
+REAL_TIMING = Timing(clock=time.monotonic, sleep=time.sleep)
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -30,6 +35,12 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--insert-rate", type=float, default=Mix().insert, help="삽입의 비율")
     parser.add_argument("--update-rate", type=float, default=Mix().update, help="수정의 비율")
     parser.add_argument("--delete-rate", type=float, default=Mix().delete, help="삭제의 비율")
+    parser.add_argument(
+        "--rate",
+        type=float,
+        default=None,
+        help="초당 적용할 변경 수(테이블 셋의 합)의 상한. 주지 않으면 속도를 제한하지 않는다",
+    )
     return parser.parse_args(argv)
 
 
@@ -41,18 +52,31 @@ def report(counts: Mapping[Table, Counts]) -> None:
         )
 
 
+def refused(reason: object) -> int:
+    """DB에 붙지 않고 끝낸다. 결과 줄의 형식은 지킨다."""
+    log.error("만들지 않았다: %s", reason)
+    report(dict.fromkeys(TABLES, Counts()))
+    return 1
+
+
 def main(
-    argv: list[str], env: Mapping[str, str], open_store: Callable[[DatabaseSettings], Store]
+    argv: list[str],
+    env: Mapping[str, str],
+    open_store: Callable[[DatabaseSettings], Store],
+    timing: Timing = REAL_TIMING,
 ) -> int:
     args = parse(argv)
+    if args.rate is not None and args.rate <= 0:
+        return refused(f"--rate는 0보다 커야 한다(받은 값: {args.rate})")
     mix = Mix(insert=args.insert_rate, update=args.update_rate, delete=args.delete_rate)
     try:
         # 비율이 틀리면 DB에 붙기 전에 끝낸다. 생성은 처음 꺼낼 때 인자를 본다.
-        planned = list(changes(args.count, args.seed, mix, args.id_prefix))
+        planned: Iterable[Change] = list(changes(args.count, args.seed, mix, args.id_prefix))
     except ValueError as error:
-        log.error("만들지 않았다: %s", error)
-        report(dict.fromkeys(TABLES, Counts()))
-        return 1
+        return refused(error)
+    if args.rate is not None:
+        # 변경을 만드는 도중에 커넥터를 켜거나 Pod를 지우는 검증이 쓴다(CDCOPS-R10, R11).
+        planned = paced(planned, args.rate, timing)
     report(apply_all(planned, open_store(DatabaseSettings.from_env(env))))
     return 0
 

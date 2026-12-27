@@ -20,7 +20,12 @@
 | `src/tidelake_loadgen/commerce/model.py` | 테이블, 행, 변경, 변경 비율, 건수 값 객체 |
 | `src/tidelake_loadgen/commerce/generate.py` | 변경 생성(상품→회원→주문 순, 주문은 살아 있는 회원·상품만 가리킨다). 입출력, 시계, 전역 난수 없음 |
 | `src/tidelake_loadgen/commerce/apply.py` | 변경 적용 흐름과 저장소 인터페이스 |
-| `src/tidelake_loadgen/commerce/io.py` | PostgreSQL 어댑터(`psycopg.sql`로 문장 생성). 커버리지에서 뺐다 |
+| `src/tidelake_loadgen/commerce/io.py` | PostgreSQL 어댑터(`psycopg.sql`로 문장 생성, 변경 적용과 컬럼 추가·삭제). 커버리지에서 뺐다 |
+| `src/tidelake_loadgen/commerce/faults.py` | CDC 토픽 셋의 결함 레코드 생성과 기대 파일, 명령 진입점(`run`만 `faults_io`를 싣는다). 생성은 입출력, 시계, 전역 난수 없음 |
+| `src/tidelake_loadgen/commerce/faults_io.py` | 결함 레코드의 Kafka와 스키마 레지스트리 어댑터(`cdc-fault` 계정). 커버리지에서 뺐다 |
+| `src/tidelake_loadgen/commerce/schema.py` | 원천 테이블의 계약 밖 컬럼 추가·삭제 명령(`migrator` 계정). 계약의 컬럼은 거부한다 |
+| `src/tidelake_loadgen/commerce/contract.py` | 계약에서 생성한 변경 레코드 타입, 테이블별 토픽과 컬럼(`sources.toml`). 직접 고치지 않는다 |
+| `src/tidelake_loadgen/pacing.py` | 초당 건수 상한(`--rate`). 행동 이벤트와 원천 테이블 변경이 함께 쓴다 |
 | `contracts.lock` | 맞추는 `contracts`의 버전과 커밋 |
 | `tools/generate_types.py` | 고정한 커밋의 스키마에서 타입을 생성 |
 
@@ -32,6 +37,9 @@ uv run python -m tidelake_loadgen --count 10000 --duplicate-rate 0.05 --out-of-o
   --violation-rate 0.02 --undecodable-rate 0.001 --skew-rate 0.5 --late-rate 0.05 \
   --expect-file expected.json                             # 결함, 상품 쏠림, 늦은 이벤트를 섞고 기대 결과를 남긴다
 uv run python -m tidelake_loadgen --count 30000 --rate 250  # 초당 250건을 넘지 않게 보낸다(보내는 도중의 장애 검증용)
+uv run python -m tidelake_loadgen.commerce --count 10000 --id-prefix run-1 --rate 100  # 원천 변경을 초당 100건 이하로
+uv run python -m tidelake_loadgen.commerce.faults --count 20 --seed 7 --expect-file f.json  # CDC 토픽에 결함 레코드
+uv run python -m tidelake_loadgen.commerce.schema add --table products --column note   # 계약 밖 컬럼(drop으로 지운다)
 uv run pytest                                              # 테스트와 커버리지 하한(90%, 분기 포함)
 uv run mypy && ruff check . && ruff format --check .
 uv run lint-imports                                        # 의존 방향 검사
@@ -53,6 +61,7 @@ python3 .claude/harness/check.py                           # 하네스 배포 �
 - **쏠림과 늦은 이벤트는 유효한 이벤트만 바꾼다.** 난수를 따로 써서 다른 결함이 들어가는 자리를 바꾸지 않는다. gold 기대 값의 규칙(`aggregate.py`)은 메인 레포 spec의 GOLD-R2~R4와 같아야 한다.
 - **발생 시각은 지금부터 앞으로 늘어난다.** 폭이 4분을 넘는 계획은 보내지 않는다(파이프라인이 5분 넘게 미래인 이벤트를 격리한다). 건수가 크면 `--mean-interval-ms`를 줄인다.
 - **메시지 키는 `user_id`다.** 같은 사용자의 이벤트가 한 파티션에 순서대로 들어간다.
+- **CDC 결함 레코드의 키는 `fault-<시드>-<번호>`다.** CDC 토픽은 압축 토픽이라 키 없는 메시지를 브로커가 거부한다. 규칙 위반 레코드는 레지스트리의 최신 스키마 번호로 쓰고 등록하지 않는다.
 - **결과 출력은 한 줄이다.** `acked=<건수> failed=<건수>`. 메인 레포의 e2e가 이 줄을 읽는다. 형식을 바꾸면 e2e도 함께 고친다.
 - `io.py`는 커버리지에서 뺐다. 실제 클러스터에서 메인 레포의 e2e가 검증한다. 판정 로직을 여기에 넣지 않는다.
 - 접속 정보를 코드나 파일에 적지 않는다. `.env` 계열 파일은 읽지 않는다.
