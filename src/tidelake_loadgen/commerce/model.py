@@ -77,6 +77,21 @@ class Mix:
     delete: float = 0.1
 
 
+ColumnAction = Literal["add", "drop"]
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnChange:
+    """원천 테이블에 계약에 없는 컬럼 하나를 더하거나 지운다(CDCOPS-R6).
+
+    타입은 text, null 허용으로 고정한다.
+    """
+
+    action: ColumnAction
+    table: Table
+    column: str
+
+
 @dataclass(frozen=True, slots=True)
 class Counts:
     inserted: int = 0

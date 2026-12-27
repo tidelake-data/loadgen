@@ -11,6 +11,7 @@ from tidelake_loadgen.commerce.model import (
     KEY_COLUMN,
     UPDATE_TIME_COLUMN,
     Change,
+    ColumnChange,
     Row,
 )
 from tidelake_loadgen.config import DatabaseSettings
@@ -52,21 +53,45 @@ def delete(row: Row) -> tuple[sql.Composed, tuple[object, ...]]:
     return statement, (row.key,)
 
 
+def alter(change: ColumnChange) -> sql.Composed:
+    """컬럼 추가는 text, null 허용으로 고정한다(design 015). 이름은 schema.py가 확인해 넘긴다."""
+    table = sql.SQL("public.{}").format(sql.Identifier(change.table))
+    column = sql.Identifier(change.column)
+    if change.action == "add":
+        return sql.SQL("ALTER TABLE {} ADD COLUMN {} text").format(table, column)
+    return sql.SQL("ALTER TABLE {} DROP COLUMN {}").format(table, column)
+
+
+def _connect(settings: DatabaseSettings) -> "psycopg.Connection[Any]":
+    return psycopg.connect(
+        host=settings.host,
+        port=settings.port,
+        dbname=settings.name,
+        user=settings.user,
+        password=settings.password,
+        # 서버 인증서를 CA와 이름으로 확인한다. 평문으로 떨어지지 않는다.
+        sslmode="verify-full",
+        sslrootcert=settings.ca_file,
+        autocommit=True,
+    )
+
+
+class PostgresSchemaEditor:
+    """테이블 정의를 바꾼다(CDCOPS-R6). `migrator` 계정으로 붙는다."""
+
+    def __init__(self, settings: DatabaseSettings) -> None:
+        self._settings = settings
+
+    def alter(self, change: ColumnChange) -> None:
+        with _connect(self._settings) as connection:
+            connection.execute(alter(change))
+
+
 class PostgresStore:
     """변경 하나를 트랜잭션 하나로 커밋한다. 변경 수집 쪽에 한 건씩 보이게 하기 위해서다."""
 
     def __init__(self, settings: DatabaseSettings) -> None:
-        self._connection: psycopg.Connection[Any] = psycopg.connect(
-            host=settings.host,
-            port=settings.port,
-            dbname=settings.name,
-            user=settings.user,
-            password=settings.password,
-            # 서버 인증서를 CA와 이름으로 확인한다. 평문으로 떨어지지 않는다.
-            sslmode="verify-full",
-            sslrootcert=settings.ca_file,
-            autocommit=True,
-        )
+        self._connection: psycopg.Connection[Any] = _connect(settings)
 
     def apply(self, change: Change) -> None:
         build = {"insert": insert, "update": update, "delete": delete}[change.kind]

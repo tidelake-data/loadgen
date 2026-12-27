@@ -17,7 +17,10 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = ROOT / "src/tidelake_loadgen/behavior/contract.py"
+SOURCES_TARGET = ROOT / "src/tidelake_loadgen/commerce/contract.py"
 TOPIC = "commerce.behavior.v1"
+# ruff.toml의 줄 길이. 생성물도 ruff format 검사를 통과해야 한다.
+LINE_LENGTH = 100
 PRIMITIVES = {"string": "str", "int": "int", "long": "int", "boolean": "bool", "double": "float"}
 
 
@@ -89,6 +92,50 @@ def render(
     return "\n".join(lines) + "\n"
 
 
+def _tuple_entry(name: str, items: Sequence[str]) -> list[str]:
+    """딕셔너리의 `"이름": (값, ...)` 항목.
+
+    한 줄이 줄 길이를 넘으면 ruff format처럼 한 값에 한 줄을 쓴다.
+    """
+    joined = ", ".join(f'"{item}"' for item in items)
+    line = f'    "{name}": ({joined}{"," if len(items) == 1 else ""}),'
+    if len(line) <= LINE_LENGTH:
+        return [line]
+    return [f'    "{name}": (', *(f'        "{item}",' for item in items), "    ),"]
+
+
+def render_sources(sources: Sequence[tuple[str, str, str, Sequence[str]]], commit: str) -> str:
+    """원천 테이블(이름, 토픽, 변경 레코드 스키마, 컬럼)마다 레코드의 타입, 토픽, 컬럼을 만든다."""
+    literals: dict[str, list[str]] = {}
+    classes = [record_class(json.loads(text), literals) for _, _, text, _ in sources]
+    lines = [
+        f'"""contracts {commit}의 sources.toml과 변경 레코드에서 생성했다. 직접 고치지 않는다.',
+        "",
+        "다시 만들기: uv run python tools/generate_types.py",
+        '"""',
+        "",
+        f"from typing import Final, {'Literal, ' if literals else ''}TypedDict",
+        "",
+    ]
+    for name, symbols in literals.items():
+        joined = ", ".join(f'"{symbol}"' for symbol in symbols)
+        lines += [f"{name} = Literal[{joined}]", ""]
+    for record in classes:
+        lines += ["", *record, ""]
+    lines += ["", "# 원천 테이블 → 그 변경을 싣는 토픽(sources.toml).", "CHANGE_TOPICS: Final = {"]
+    lines += [f'    "{name}": "{topic}",' for name, topic, _, _ in sources]
+    lines += [
+        "}",
+        "",
+        "# 원천 테이블 → 계약의 컬럼(테이블의 컬럼 순서).",
+        "SOURCE_COLUMNS: Final = {",
+    ]
+    for name, _, _, columns in sources:
+        lines += _tuple_entry(name, columns)
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def contract_file(contracts: Path, commit: str, path: str) -> str:
     shown = subprocess.run(  # noqa: S603  # 고정된 git 명령이고 커밋 값은 레포의 잠금 파일에서 온다
         ["git", "-C", str(contracts), "show", f"{commit}:{path}"],  # noqa: S607
@@ -111,18 +158,39 @@ def generate(root: Path, contracts: Path) -> str:
     return render(schema, TOPIC, topic["key"], commit[:12], tables)
 
 
+def generate_sources(root: Path, contracts: Path) -> str:
+    commit = tomllib.loads((root / "contracts.lock").read_text(encoding="utf-8"))["commit"]
+    topics = tomllib.loads(contract_file(contracts, commit, "topics.toml"))["topics"]
+    listed = tomllib.loads(contract_file(contracts, commit, "sources.toml"))["sources"]
+    sources = [
+        (
+            # 이름은 <DB>.<스키마>.<테이블>이다. 한 DB의 public 스키마만 다루어 테이블 이름만 쓴다.
+            name.rsplit(".", 1)[-1],
+            meta["topic"],
+            contract_file(contracts, commit, topics[meta["topic"]]["schema"]),
+            [column["name"] for column in meta["columns"]],
+        )
+        for name, meta in listed.items()
+    ]
+    return render_sources(sources, commit[:12])
+
+
 def main(argv: list[str]) -> int:
     contracts = Path(os.environ.get("CONTRACTS_DIR", ROOT.parent / "contracts"))
-    generated = generate(ROOT, contracts)
+    outputs = [
+        (TARGET, generate(ROOT, contracts)),
+        (SOURCES_TARGET, generate_sources(ROOT, contracts)),
+    ]
     if "--check" in argv:
-        if TARGET.read_text(encoding="utf-8") != generated:
+        if any(target.read_text(encoding="utf-8") != text for target, text in outputs):
             print(
                 "생성한 타입이 계약과 다르다. tools/generate_types.py를 다시 돌린다.",
                 file=sys.stderr,
             )
             return 1
         return 0
-    TARGET.write_text(generated, encoding="utf-8")
+    for target, text in outputs:
+        target.write_text(text, encoding="utf-8")
     return 0
 
 

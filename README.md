@@ -44,7 +44,21 @@ uv run python -m tidelake_loadgen --count 30000 --rate 250
 uv run python -m tidelake_loadgen.commerce --count 10000 --seed 1 --id-prefix run-1
 ```
 
-끝나면 테이블마다 `<테이블> inserted=<건수> updated=<건수> deleted=<건수>` 한 줄씩 출력한다. 같은 접두사로 다시 실행하면 기본 키 오류로 멈추므로 실행마다 접두사를 바꾼다.
+끝나면 테이블마다 `<테이블> inserted=<건수> updated=<건수> deleted=<건수>` 한 줄씩 출력한다. 같은 접두사로 다시 실행하면 기본 키 오류로 멈추므로 실행마다 접두사를 바꾼다. `--rate 100`을 주면 테이블 셋을 합쳐 초당 100건을 넘지 않게 적용한다(변경을 만드는 도중의 장애 검증용).
+
+CDC 경로의 견고성 검증에 쓰는 명령이 둘 더 있다.
+
+```bash
+# CDC 토픽 셋에 결함 레코드 20건(해독 불가, 알 수 없는 op, 위치 없음, 잘못된 시각)을 넣고 사유별 기대 건수를 남긴다.
+# 계정은 cdc-fault(CDC_FAULT_KAFKA_*)다. 시드와 건수가 같으면 보낸 바이트와 파일이 같다
+uv run python -m tidelake_loadgen.commerce.faults --count 20 --seed 7 --expect-file expected.json
+
+# 원천 테이블에 계약에 없는 text 컬럼을 더하고 지운다. 계정은 migrator(COMMERCE_DB_MIGRATOR_*)다
+uv run python -m tidelake_loadgen.commerce.schema add --table products --column note
+uv run python -m tidelake_loadgen.commerce.schema drop --table products --column note
+```
+
+결함 레코드의 메시지 키는 `fault-<시드>-<번호>`다. CDC 토픽은 압축 토픽이라 키 없는 메시지를 받지 않는다.
 
 ## 구조
 
@@ -57,6 +71,9 @@ uv run python -m tidelake_loadgen.commerce --count 10000 --seed 1 --id-prefix ru
 | `src/tidelake_loadgen/behavior/contract.py` | 계약에서 생성한 타입(직접 고치지 않는다) |
 | `src/tidelake_loadgen/commerce/generate.py`, `apply.py` | 원천 테이블 셋의 변경 생성과 적용(입출력 없음) |
 | `src/tidelake_loadgen/commerce/io.py` | 원천 DB(PostgreSQL) 어댑터 |
+| `src/tidelake_loadgen/commerce/faults.py`, `faults_io.py` | CDC 토픽의 결함 레코드 생성(입출력 없음)과 Kafka 어댑터 |
+| `src/tidelake_loadgen/commerce/schema.py` | 원천 테이블의 계약 밖 컬럼 추가·삭제 명령 |
+| `src/tidelake_loadgen/commerce/contract.py` | 계약에서 생성한 변경 레코드 타입, 토픽, 컬럼(직접 고치지 않는다) |
 | `contracts.lock` | 맞추는 [contracts](https://github.com/tidelake-data/contracts)의 버전과 커밋 |
 
 ## 개발

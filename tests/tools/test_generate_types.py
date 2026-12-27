@@ -38,12 +38,73 @@ def test_check_fails_when_the_generated_file_is_stale(
 
 def test_main_rewrites_the_generated_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     committed = generate_types.TARGET.read_text(encoding="utf-8")
+    committed_sources = generate_types.SOURCES_TARGET.read_text(encoding="utf-8")
     target = tmp_path / "contract.py"
+    sources_target = tmp_path / "commerce_contract.py"
     monkeypatch.setattr(generate_types, "TARGET", target)
+    monkeypatch.setattr(generate_types, "SOURCES_TARGET", sources_target)
 
     assert generate_types.main([]) == 0
 
     assert target.read_text(encoding="utf-8") == committed
+    assert sources_target.read_text(encoding="utf-8") == committed_sources
+
+
+def test_check_fails_when_the_generated_source_contract_is_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """원천 테이블의 생성물만 낡아도 확인이 실패한다."""
+    stale = tmp_path / "commerce_contract.py"
+    stale.write_text("# 옛 생성물\n", encoding="utf-8")
+    monkeypatch.setattr(generate_types, "SOURCES_TARGET", stale)
+
+    assert generate_types.main(["--check"]) == 1
+
+
+CHANGE_SCHEMA = json.dumps(
+    {
+        "type": "record",
+        "name": "SampleChange",
+        "fields": [
+            {"name": "sample_id", "type": "string"},
+            {"name": "price", "type": "long"},
+            {"name": "op", "type": ["null", "string"], "default": None},
+            {"name": "source_lsn", "type": ["null", "long"], "default": None},
+        ],
+    }
+)
+
+
+def test_cdcops_r3_render_sources_adds_change_types_topics_and_columns() -> None:
+    """[CDCOPS-R3] 원천 테이블마다 변경 레코드의 타입, 토픽, 계약의 컬럼이 생성물에 들어간다."""
+    sources = [("samples", "commerce.cdc.samples.v1", CHANGE_SCHEMA, ["sample_id", "price"])]
+
+    rendered = generate_types.render_sources(sources, "abc123")
+
+    assert "class SampleChange(TypedDict):" in rendered
+    assert "    price: int" in rendered
+    assert "    op: str | None" in rendered
+    assert '    "samples": "commerce.cdc.samples.v1",' in rendered
+    assert '    "samples": ("sample_id", "price"),' in rendered
+    compile(rendered, "contract.py", "exec")
+
+
+def test_cdcops_r3_generated_source_contract_has_the_three_tables() -> None:
+    """[CDCOPS-R3] 고정한 계약(0.6.0)에서 만든 생성물에 원천 테이블 셋의 토픽과 컬럼이 있다."""
+    from tidelake_loadgen.commerce import contract
+
+    assert contract.CHANGE_TOPICS == {
+        "products": "commerce.cdc.products.v1",
+        "customers": "commerce.cdc.customers.v1",
+        "orders": "commerce.cdc.orders.v1",
+    }
+    assert contract.SOURCE_COLUMNS["customers"] == (
+        "customer_id",
+        "grade",
+        "region",
+        "status",
+        "updated_at",
+    )
 
 
 def test_render_maps_avro_types_to_python() -> None:
@@ -91,7 +152,7 @@ def test_ingest_r19_render_adds_a_type_and_keys_for_every_table() -> None:
 
 
 def test_ingest_r19_generated_contract_has_the_three_gold_tables() -> None:
-    """[INGEST-R19] 고정한 계약(0.3.0)에서 만든 생성물에 gold 테이블 셋의 키가 있다."""
+    """[INGEST-R19] 고정한 계약(0.6.0)에서 만든 생성물에 gold 테이블 셋의 키가 있다."""
     from tidelake_loadgen.behavior import contract
 
     assert contract.TABLE_KEYS == {

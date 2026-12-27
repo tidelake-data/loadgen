@@ -9,6 +9,7 @@ import pytest
 
 from tidelake_loadgen.commerce import TABLES, Change, Mix, Row, Table, apply_all, changes
 from tidelake_loadgen.commerce.__main__ import main
+from tidelake_loadgen.pacing import Timing
 
 ENV = {
     "COMMERCE_DB_HOST": "localhost",
@@ -251,6 +252,63 @@ def test_cdc_r9_command_refuses_an_invalid_mix(capsys: pytest.CaptureFixture[str
 
     code = main(
         ["--count", "5", "--insert-rate", "0", "--update-rate", "0", "--delete-rate", "0"],
+        ENV,
+        lambda settings: opened.append(settings),  # type: ignore[arg-type,return-value]  # 불리지 않는다
+    )
+
+    assert code == 1
+    assert opened == []
+    assert capsys.readouterr().out.splitlines() == [
+        f"{table} inserted=0 updated=0 deleted=0" for table in TABLES
+    ]
+
+
+class FakeTime:
+    """시계와 기다림의 대역. 기다린 만큼만 시각이 간다."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+        self.sleeps: list[float] = []
+
+    def clock(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+    @property
+    def timing(self) -> Timing:
+        return Timing(clock=self.clock, sleep=self.sleep)
+
+
+def test_cdcops_r11_command_paces_changes_without_changing_them() -> None:
+    """[CDCOPS-R11] `--rate`를 주면 적용하는 변경 열은 같고, 변경 수 / 초당 변경 수 이상 걸린다.
+
+    주지 않으면 기다리지 않는다. 검증이 "변경을 만드는 도중"이라는 조건을 만드는 데 쓴다.
+    """
+    arguments = ["--count", "20", "--seed", "3", "--id-prefix", "run-r"]
+    unpaced, paced_store = FakeStore(), FakeStore()
+    idle, fake = FakeTime(), FakeTime()
+
+    main(arguments, ENV, lambda _: unpaced, idle.timing)
+    code = main([*arguments, "--rate", "50"], ENV, lambda _: paced_store, fake.timing)
+
+    assert code == 0
+    assert paced_store.applied == unpaced.applied
+    assert idle.sleeps == []
+    assert fake.now - 1000.0 == pytest.approx(60 / 50)
+
+
+@pytest.mark.parametrize("rate", ["0", "-5"])
+def test_cdcops_r11_command_refuses_a_rate_that_is_not_positive(
+    rate: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """[CDCOPS-R11] 0 이하의 속도는 DB에 붙지 않고 실패한다."""
+    opened = []
+
+    code = main(
+        ["--count", "5", "--rate", rate],
         ENV,
         lambda settings: opened.append(settings),  # type: ignore[arg-type,return-value]  # 불리지 않는다
     )
