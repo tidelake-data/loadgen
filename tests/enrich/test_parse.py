@@ -1,4 +1,4 @@
-"""이벤트 파일 한 줄 읽기(ENRICH-R16의 입력)의 검증. 입출력 없이 돈다."""
+"""이벤트 파일 한 줄 읽기(ENRICHOPS-R7의 입력)의 검증. 입출력 없이 돈다."""
 
 import json
 
@@ -18,8 +18,8 @@ GOOD = {
 }
 
 
-def test_enrich_r16_a_written_event_line_reads_back_as_the_same_event() -> None:
-    """[ENRICH-R16] 행동 이벤트 명령이 쓴 줄은 같은 이벤트로 읽힌다.
+def test_enrichops_r7_a_written_event_line_reads_back_as_the_same_event() -> None:
+    """[ENRICHOPS-R7] 행동 이벤트 명령이 쓴 줄은 같은 이벤트로 읽힌다.
 
     상품과 수량은 null일 수 있다.
     """
@@ -40,15 +40,15 @@ def test_enrich_r16_a_written_event_line_reads_back_as_the_same_event() -> None:
         ({"quantity": 1.5}, "quantity"),
     ],
 )
-def test_enrich_r16_an_event_with_a_wrong_type_is_refused(
+def test_enrichops_r7_an_event_with_a_wrong_type_is_refused(
     change: dict[str, object], reason: str
 ) -> None:
-    """[ENRICH-R16] 필드의 타입이나 값이 계약과 다르면 읽지 않고 어느 필드인지 알린다."""
+    """[ENRICHOPS-R7] 필드의 타입이나 값이 계약과 다르면 읽지 않고 어느 필드인지 알린다."""
     with pytest.raises(EventFormatError, match=reason):
         parse_event(json.dumps({**GOOD, **change}))
 
 
-def test_enrich_r16_a_line_that_is_not_an_object_is_refused() -> None:
-    """[ENRICH-R16] JSON 객체가 아닌 줄은 읽지 않는다."""
+def test_enrichops_r7_a_line_that_is_not_an_object_is_refused() -> None:
+    """[ENRICHOPS-R7] JSON 객체가 아닌 줄은 읽지 않는다."""
     with pytest.raises(EventFormatError, match="객체"):
         parse_event("[1, 2]")

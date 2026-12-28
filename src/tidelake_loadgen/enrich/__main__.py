@@ -1,5 +1,5 @@
 """진입점. 이벤트 파일과 원천 변경 이력에서 gold.category_activity_1m의 기대 행을
-계산한다(ENRICH-R16).
+계산한다(ENRICHOPS-R7).
 
     uv run python -m tidelake_loadgen.enrich --events-file events.jsonl \
         --history-file history.jsonl --expect-file expected.json

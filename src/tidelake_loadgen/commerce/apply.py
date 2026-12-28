@@ -26,7 +26,7 @@ def micros(at: datetime) -> int:
 
 
 def stamp(columns: Sequence[str], values: Sequence[datetime]) -> Stamp:
-    """`RETURNING`이 돌려준 시각 컬럼(이름, 값)을 시각 묶음으로 바꾼다(ENRICH-R14)."""
+    """`RETURNING`이 돌려준 시각 컬럼(이름, 값)을 시각 묶음으로 바꾼다(ENRICHOPS-R5)."""
     found = {name: micros(value) for name, value in zip(columns, values, strict=True)}
     return Stamp(updated_at=found.get("updated_at"), ordered_at=found.get("ordered_at"))
 

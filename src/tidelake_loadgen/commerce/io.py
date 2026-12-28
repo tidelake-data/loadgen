@@ -28,7 +28,7 @@ def _table(row: Row) -> sql.Composed:
 
 
 def _returning(row: Row) -> sql.Composed:
-    """DB가 정한 시각을 돌려받는다. 이력 파일이 그 값을 남긴다(ENRICH-R14)."""
+    """DB가 정한 시각을 돌려받는다. 이력 파일이 그 값을 남긴다(ENRICHOPS-R5)."""
     return sql.SQL(" RETURNING {}").format(
         COMMA.join(sql.Identifier(name) for name in RETURNED_TIME_COLUMNS[row.table])
     )

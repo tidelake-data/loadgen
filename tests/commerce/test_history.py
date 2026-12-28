@@ -1,4 +1,4 @@
-"""원천 변경의 이력 파일(ENRICH-R14)을 검증한다.
+"""원천 변경의 이력 파일(ENRICHOPS-R5)을 검증한다.
 
 원천 DB는 시각을 돌려주는 가짜 저장소로 대신한다.
 """
@@ -49,8 +49,8 @@ class StampingStore:
         return Stamp(updated_at=now, ordered_at=START_US)
 
 
-def test_enrich_r14_entry_keeps_the_kind_key_values_and_db_times() -> None:
-    """[ENRICH-R14] 이력 한 줄은 변경의 종류, 키, 값과 저장소가 돌려준 시각을 그대로 가진다."""
+def test_enrichops_r5_entry_keeps_the_kind_key_values_and_db_times() -> None:
+    """[ENRICHOPS-R5] 이력 한 줄은 변경의 종류, 키, 값과 저장소가 돌려준 시각을 그대로 가진다."""
     row = Row("orders", "o-1", (("product_id", "p-1"), ("amount", 3000), ("status", "CREATED")))
 
     found = entry(Change("insert", row), Stamp(updated_at=START_US + 7, ordered_at=START_US + 5))
@@ -65,8 +65,8 @@ def test_enrich_r14_entry_keeps_the_kind_key_values_and_db_times() -> None:
     )
 
 
-def test_enrich_r14_line_is_json_with_fixed_fields_and_round_trips() -> None:
-    """[ENRICH-R14] 줄은 JSON 하나이고 필드가 정해져 있다. 읽으면 같은 이력이 된다."""
+def test_enrichops_r5_line_is_json_with_fixed_fields_and_round_trips() -> None:
+    """[ENRICHOPS-R5] 줄은 JSON 하나이고 필드가 정해져 있다. 읽으면 같은 이력이 된다."""
     written = HistoryEntry(
         table="products",
         kind="update",
@@ -108,8 +108,8 @@ def test_enrich_r14_line_is_json_with_fixed_fields_and_round_trips() -> None:
         ' "updated_at": 1, "ordered_at": null}',
     ],
 )
-def test_enrich_r14_reading_a_broken_line_fails_with_a_clear_error(line: str) -> None:
-    """[ENRICH-R14] 형식이 틀린 줄은 읽지 않고 실패한다.
+def test_enrichops_r5_reading_a_broken_line_fails_with_a_clear_error(line: str) -> None:
+    """[ENRICHOPS-R5] 형식이 틀린 줄은 읽지 않고 실패한다.
 
     JSON이 아닌 줄, 필드 누락, 모르는 종류, 틀린 타입을 본다.
     """
@@ -117,8 +117,8 @@ def test_enrich_r14_reading_a_broken_line_fails_with_a_clear_error(line: str) ->
         from_line(line)
 
 
-def test_enrich_r14_db_times_become_microseconds_since_epoch() -> None:
-    """[ENRICH-R14] DB가 돌려준 시각은 UTC 기준 마이크로초 정수가 된다.
+def test_enrichops_r5_db_times_become_microseconds_since_epoch() -> None:
+    """[ENRICHOPS-R5] DB가 돌려준 시각은 UTC 기준 마이크로초 정수가 된다.
 
     시간대가 달라도 같은 순간이면 같은 값이다.
     """
@@ -130,14 +130,14 @@ def test_enrich_r14_db_times_become_microseconds_since_epoch() -> None:
     assert found == Stamp(ordered_at=START_US + 123_456, updated_at=START_US + 123_457)
 
 
-def test_enrich_r14_times_without_a_time_zone_are_refused() -> None:
-    """[ENRICH-R14] 시간대 없는 시각은 기준을 알 수 없어 받지 않는다."""
+def test_enrichops_r5_times_without_a_time_zone_are_refused() -> None:
+    """[ENRICHOPS-R5] 시간대 없는 시각은 기준을 알 수 없어 받지 않는다."""
     with pytest.raises(ValueError, match="시간대"):
         stamp(("updated_at",), (datetime(2026, 12, 15),))  # 시간대 없는 값을 일부러 만든다
 
 
-def test_enrich_r14_apply_all_records_every_change_in_order_with_its_times() -> None:
-    """[ENRICH-R14] 적용한 변경마다 한 줄씩 적용 순서대로 남는다. 삭제 줄에는 시각이 없다."""
+def test_enrichops_r5_apply_all_records_every_change_in_order_with_its_times() -> None:
+    """[ENRICHOPS-R5] 적용한 변경마다 한 줄씩 적용 순서대로 남는다. 삭제 줄에는 시각이 없다."""
     store = StampingStore()
     recorded: list[HistoryEntry] = []
 
@@ -155,8 +155,8 @@ def test_enrich_r14_apply_all_records_every_change_in_order_with_its_times() -> 
     assert {item.kind for item in recorded} == {"insert", "update", "delete"}
 
 
-def test_enrich_r14_command_writes_one_line_per_change_as_it_goes(tmp_path: Path) -> None:
-    """[ENRICH-R14] `--history-file`에는 변경을 적용할 때마다 한 줄이 바로 쓰인다.
+def test_enrichops_r5_command_writes_one_line_per_change_as_it_goes(tmp_path: Path) -> None:
+    """[ENRICHOPS-R5] `--history-file`에는 변경을 적용할 때마다 한 줄이 바로 쓰인다.
 
     e2e가 실행 도중에 그때까지의 상품을 읽는다. 앞 변경의 줄은 다음 변경을 적용하기 전에 파일에
     있다.
@@ -181,8 +181,8 @@ def test_enrich_r14_command_writes_one_line_per_change_as_it_goes(tmp_path: Path
     assert entries[0].updated_at == START_US + 1_000_000
 
 
-def test_enrich_r14_command_without_history_file_writes_nothing(tmp_path: Path) -> None:
-    """[ENRICH-R14] 이력 파일을 주지 않으면 변경은 그대로 적용되고 파일을 만들지 않는다."""
+def test_enrichops_r5_command_without_history_file_writes_nothing(tmp_path: Path) -> None:
+    """[ENRICHOPS-R5] 이력 파일을 주지 않으면 변경은 그대로 적용되고 파일을 만들지 않는다."""
     store = StampingStore()
 
     code = main(["--count", "5", "--id-prefix", "run-n"], ENV, lambda _: store)
@@ -192,8 +192,8 @@ def test_enrich_r14_command_without_history_file_writes_nothing(tmp_path: Path) 
     assert list(tmp_path.iterdir()) == []
 
 
-def test_enrich_r14_reading_a_column_that_is_not_in_the_line_fails() -> None:
-    """[ENRICH-R14] 이력 줄에 없는 컬럼을 읽으면 형식 오류다."""
+def test_enrichops_r5_reading_a_column_that_is_not_in_the_line_fails() -> None:
+    """[ENRICHOPS-R5] 이력 줄에 없는 컬럼을 읽으면 형식 오류다."""
     found = HistoryEntry("products", "insert", "p-1", (("price", 1),), START_US, None)
 
     with pytest.raises(HistoryFormatError, match="category"):

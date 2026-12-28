@@ -1,6 +1,6 @@
 """silver에 있어야 할 이벤트와 원천 변경 이력에서 gold.category_activity_1m의 기대 행을 계산한다.
 
-입출력, 시계, 난수가 없다(ENRICH-R16). 파이프라인의 결합과 따로 구현해 둘을 맞대어 보려는 것이다.
+입출력, 시계, 난수가 없다(ENRICHOPS-R7). 파이프라인의 결합과 따로 구현해 둘을 맞대어 보려는 것이다.
 규칙은 메인 레포 spec 014의 ENRICH-R2~R5와 같다.
 
 - 상품 판: 상품 이력의 삽입·수정 줄 하나. 시작은 DB가 정한 updated_at(마이크로초)이다.
@@ -164,8 +164,8 @@ def _order_shares(
 def expected_rows(
     events: Iterable[UserBehaviorEvent], history: Iterable[HistoryEntry]
 ) -> tuple[ExpectedRow, ...]:
-    """(구간, category)마다의 기대 값을 키 순서로 돌려준다. 모든 값이 0인 행은 뺀다(ENRICH-R16,
-    R17).
+    """(구간, category)마다의 기대 값을 키 순서로 돌려준다. 모든 값이 0인 행은 뺀다(ENRICHOPS-R7,
+    R8).
     """
     applied = tuple(history)
     versions = _versions(applied)

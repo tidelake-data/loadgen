@@ -1,4 +1,4 @@
-"""gold.category_activity_1m 기대 행 계산(ENRICH-R16)의 검증. 입출력 없이 돈다.
+"""gold.category_activity_1m 기대 행 계산(ENRICHOPS-R7)의 검증. 입출력 없이 돈다.
 
 입력은 R2~R5의 수용 기준(메인 레포 spec 014)과 같게 만든다. 시각은 2026-12-15 10:00(UTC)를 기준으로
 한다.
@@ -88,8 +88,8 @@ BOOKS_THEN_SPORTS = (
 )
 
 
-def test_enrich_r16_r2_the_version_at_a_time_is_the_latest_one_started_by_then() -> None:
-    """[ENRICH-R16] R2: 시각 T의 판은 시작이 T 이하인 판 가운데 나중에 적용된 것이다.
+def test_enrichops_r7_r2_the_version_at_a_time_is_the_latest_one_started_by_then() -> None:
+    """[ENRICHOPS-R7] R2: 시각 T의 판은 시작이 T 이하인 판 가운데 나중에 적용된 것이다.
 
     없으면 UNKNOWN이다.
     """
@@ -108,8 +108,8 @@ def test_enrich_r16_r2_the_version_at_a_time_is_the_latest_one_started_by_then()
     )
 
 
-def test_enrich_r16_r2_application_order_wins_over_start_time() -> None:
-    """[ENRICH-R16] R2: 시작 시각이 같거나 뒤바뀌어도 나중에 적용된 판이 이긴다.
+def test_enrichops_r7_r2_application_order_wins_over_start_time() -> None:
+    """[ENRICHOPS-R7] R2: 시작 시각이 같거나 뒤바뀌어도 나중에 적용된 판이 이긴다.
 
     이력의 줄 순서가 source_lsn의 순서다.
     """
@@ -127,8 +127,8 @@ def test_enrich_r16_r2_application_order_wins_over_start_time() -> None:
     )
 
 
-def test_enrich_r16_r2_milliseconds_compare_with_microseconds_exactly() -> None:
-    """[ENRICH-R16] R2: 이벤트 시각(밀리초)은 1000을 곱해 판의 시작(마이크로초)과 비교한다."""
+def test_enrichops_r7_r2_milliseconds_compare_with_microseconds_exactly() -> None:
+    """[ENRICHOPS-R7] R2: 이벤트 시각(밀리초)은 1000을 곱해 판의 시작(마이크로초)과 비교한다."""
     history = (
         product("p-1", "books", 1000, at_us(0), kind="insert"),
         product("p-1", "sports", 1000, at_us(5, micro=500)),
@@ -142,8 +142,8 @@ def test_enrich_r16_r2_milliseconds_compare_with_microseconds_exactly() -> None:
     )
 
 
-def test_enrich_r16_r3_a_deleted_product_keeps_its_last_version() -> None:
-    """[ENRICH-R16] R3: 삭제는 판을 만들지도 지우지도 않는다.
+def test_enrichops_r7_r3_a_deleted_product_keeps_its_last_version() -> None:
+    """[ENRICHOPS-R7] R3: 삭제는 판을 만들지도 지우지도 않는다.
 
     삭제 뒤의 이벤트에는 마지막 판이 붙는다.
     """
@@ -154,8 +154,8 @@ def test_enrich_r16_r3_a_deleted_product_keeps_its_last_version() -> None:
     assert rows == (row(9, "sports", view_count=1, event_count=1),)
 
 
-def test_enrich_r16_r4_add_amount_uses_the_price_at_the_event_time() -> None:
-    """[ENRICH-R16] R4: 담은 금액은 담은 시각의 가격으로 계산한다.
+def test_enrichops_r7_r4_add_amount_uses_the_price_at_the_event_time() -> None:
+    """[ENRICHOPS-R7] R4: 담은 금액은 담은 시각의 가격으로 계산한다.
 
     10:05에 가격이 1000에서 2000이 되면 수량 2의 담기는 10:04에 2000, 10:06에 4000이다.
 
@@ -180,15 +180,15 @@ def test_enrich_r16_r4_add_amount_uses_the_price_at_the_event_time() -> None:
     )
 
 
-def test_enrich_r16_r4_unknown_products_count_with_price_zero() -> None:
-    """[ENRICH-R16] R4: 이력에 없는 상품(쏠림 상품 포함)은 UNKNOWN이고 담은 금액은 0이다."""
+def test_enrichops_r7_r4_unknown_products_count_with_price_zero() -> None:
+    """[ENRICHOPS-R7] R4: 이력에 없는 상품(쏠림 상품 포함)은 UNKNOWN이고 담은 금액은 0이다."""
     rows = expected_rows([event(1, "ADD_TO_CART", ms(1), "product-hot", 3)], BOOKS_THEN_SPORTS)
 
     assert rows == (row(1, UNKNOWN, add_to_cart_count=1, event_count=1),)
 
 
-def test_enrich_r16_r5_orders_count_by_their_final_state_at_the_order_time() -> None:
-    """[ENRICH-R16] R5: 주문은 마지막 상태로 센다. 취소되거나 삭제된 주문은 빠진다.
+def test_enrichops_r7_r5_orders_count_by_their_final_state_at_the_order_time() -> None:
+    """[ENRICHOPS-R7] R5: 주문은 마지막 상태로 센다. 취소되거나 삭제된 주문은 빠진다.
 
     구간과 category는 ordered_at으로 정한다. 주문 뒤에 상품 category가 바뀌어도 그대로다.
     """
@@ -213,8 +213,8 @@ def test_enrich_r16_r5_orders_count_by_their_final_state_at_the_order_time() -> 
     )
 
 
-def test_enrich_r16_r6_a_category_change_moves_counts_to_the_new_row() -> None:
-    """[ENRICH-R16] R6: category가 구간 안에서 바뀌면 옛 category 행과 새 행이 함께 있다."""
+def test_enrichops_r7_r6_a_category_change_moves_counts_to_the_new_row() -> None:
+    """[ENRICHOPS-R7] R6: category가 구간 안에서 바뀌면 옛 category 행과 새 행이 함께 있다."""
     history = (
         product("p-1", "books", 1000, at_us(0), kind="insert"),
         product("p-1", "sports", 1000, at_us(3, 30)),
@@ -233,8 +233,8 @@ def test_enrich_r16_r6_a_category_change_moves_counts_to_the_new_row() -> None:
     )
 
 
-def test_enrich_r16_values_do_not_depend_on_event_order_or_duplicates() -> None:
-    """[ENRICH-R16] 이벤트의 순서가 달라도, 같은 event_id가 다시 와도 같은 행이다.
+def test_enrichops_r7_values_do_not_depend_on_event_order_or_duplicates() -> None:
+    """[ENRICHOPS-R7] 이벤트의 순서가 달라도, 같은 event_id가 다시 와도 같은 행이다.
 
     silver는 같은 event_id를 하나만 남긴다.
     """
@@ -247,22 +247,22 @@ def test_enrich_r16_values_do_not_depend_on_event_order_or_duplicates() -> None:
     assert sum(found.totals.event_count for found in forward) == 39
 
 
-def test_enrich_r16_rows_with_only_zeros_are_left_out_and_empty_input_gives_none() -> None:
-    """[ENRICH-R16] 모든 건수가 0인 행은 내지 않는다. 입력이 없으면 행도 없다."""
+def test_enrichops_r7_rows_with_only_zeros_are_left_out_and_empty_input_gives_none() -> None:
+    """[ENRICHOPS-R7] 모든 건수가 0인 행은 내지 않는다. 입력이 없으면 행도 없다."""
     history = (*BOOKS_THEN_SPORTS, order("o-1", "p-1", 3000, at_us(2), status="CANCELLED"))
 
     assert expected_rows([], history) == ()
     assert expected_rows([], []) == ()
 
 
-def test_enrich_r16_a_product_change_without_a_time_is_refused() -> None:
-    """[ENRICH-R16] 삽입·수정 줄에 시각이 없으면 판의 시작을 알 수 없어 계산하지 않는다."""
+def test_enrichops_r7_a_product_change_without_a_time_is_refused() -> None:
+    """[ENRICHOPS-R7] 삽입·수정 줄에 시각이 없으면 판의 시작을 알 수 없어 계산하지 않는다."""
     with pytest.raises(ValueError, match="updated_at"):
         expected_rows([], [product("p-1", "books", 1000, None, kind="insert")])
 
 
-def test_enrich_r16_file_rows_follow_the_contract_fields_without_the_version() -> None:
-    """[ENRICH-R16] 파일의 행은 계약의 필드 순서를 따르고 버전 컬럼(emitted_at)은 뺀다.
+def test_enrichops_r7_file_rows_follow_the_contract_fields_without_the_version() -> None:
+    """[ENRICHOPS-R7] 파일의 행은 계약의 필드 순서를 따르고 버전 컬럼(emitted_at)은 뺀다.
 
     emitted_at은 잡이 내보낸 처리 시각이라 미리 알 수 없다. e2e는 이 컬럼을 비교하지 않는다.
     """
@@ -287,8 +287,8 @@ def test_enrich_r16_file_rows_follow_the_contract_fields_without_the_version() -
     }
 
 
-def test_enrich_r16_a_text_price_or_an_order_without_its_time_is_refused() -> None:
-    """[ENRICH-R16] 가격이 정수가 아니거나 주문 줄에 ordered_at이 없으면 계산하지 않는다."""
+def test_enrichops_r7_a_text_price_or_an_order_without_its_time_is_refused() -> None:
+    """[ENRICHOPS-R7] 가격이 정수가 아니거나 주문 줄에 ordered_at이 없으면 계산하지 않는다."""
     text_price = HistoryEntry(
         "products", "insert", "p-1", (("category", "books"), ("price", "1000")), at_us(0), None
     )

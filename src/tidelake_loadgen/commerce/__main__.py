@@ -11,7 +11,7 @@
 실행마다 접두사를 바꾼다.
 
 `--history-file`을 주면 적용한 변경마다 JSON 한 줄(형식은 `tidelake_loadgen.history`)을 바로 쓴다.
-기대 행 계산(`python -m tidelake_loadgen.enrich`)이 이 파일을 읽는다(ENRICH-R14, R16).
+기대 행 계산(`python -m tidelake_loadgen.enrich`)이 이 파일을 읽는다(ENRICHOPS-R5, R7).
 """
 
 import argparse

@@ -6,7 +6,7 @@
 
 `--products-file`(한 줄에 product_id 하나)을 주면 상품을 그 목록에서 고르고, `--events-file`에는
 silver에 있어야 할 이벤트를 JSON 한 줄씩 쓴다. 기대 행 계산(`python -m tidelake_loadgen.enrich`)이
-이 파일을 읽는다(ENRICH-R15, R16).
+이 파일을 읽는다(ENRICHOPS-R6, R7).
 
 결과는 표준 출력에 한 줄(`acked=<건수> failed=<건수>`)로 낸다. 실패가 있으면 종료 코드가 1이다.
 """
@@ -145,7 +145,7 @@ def fault_rates(args: argparse.Namespace) -> FaultRates:
 
 
 def write_expectations(args: argparse.Namespace, messages: Iterable[Message]) -> None:
-    """기대 결과 파일과 silver 이벤트 파일을 보내기 전에 쓴다(INGEST-R16, ENRICH-R15)."""
+    """기대 결과 파일과 silver 이벤트 파일을 보내기 전에 쓴다(INGEST-R16, ENRICHOPS-R6)."""
     if args.expect_file is not None:
         args.expect_file.write_text(to_json(expect(messages)), encoding="utf-8")
     if args.events_file is not None:

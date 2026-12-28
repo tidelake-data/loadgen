@@ -92,7 +92,7 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "기대 행 계산과 이력 형식은 입출력 어댑터와 DB·Kafka 클라이언트를 모른다(ENRICH-R16)"
+name = "기대 행 계산과 이력 형식은 입출력 어댑터와 DB·Kafka 클라이언트를 모른다(ENRICHOPS-R7)"
 type = "forbidden"
 source_modules = [
   "tidelake_loadgen.enrich.expect",
