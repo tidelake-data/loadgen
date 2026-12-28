@@ -163,8 +163,8 @@ def test_cdc_r9_updates_change_the_row_and_keep_its_key() -> None:
     assert repeated > len(latest)
 
 
-def test_enrich_r17_product_updates_also_change_the_category() -> None:
-    """[ENRICH-R17] 상품 수정은 status, 가격과 함께 category도 바꾼다.
+def test_enrichops_r8_product_updates_also_change_the_category() -> None:
+    """[ENRICHOPS-R8] 상품 수정은 status, 가격과 함께 category도 바꾼다.
 
     결합 결과가 시점에 따라 달라지는지 e2e가 검증할 수 있게 한다. 바뀐 category는 정해진 값 안이다.
     """

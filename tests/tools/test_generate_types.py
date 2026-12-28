@@ -162,8 +162,8 @@ def test_ingest_r19_generated_contract_has_the_three_gold_tables() -> None:
     }.items() <= contract.TABLE_KEYS.items()
 
 
-def test_enrich_r16_render_adds_the_version_column_of_every_table() -> None:
-    """[ENRICH-R16] 테이블마다 버전 컬럼이 생성물에 들어간다. 적지 않은 테이블은 event_count다."""
+def test_enrichops_r7_render_adds_the_version_column_of_every_table() -> None:
+    """[ENRICHOPS-R7] 테이블마다 버전 컬럼이 생성물에 들어간다. 적지 않은 테이블은 event_count다."""
     tables = [
         ("gold.sample_counts", TABLE_SCHEMA, ["window_start", "kind"]),
         ("gold.sample_sums", TABLE_SCHEMA, ["window_start"]),
@@ -179,8 +179,8 @@ def test_enrich_r16_render_adds_the_version_column_of_every_table() -> None:
     compile(rendered, "contract.py", "exec")
 
 
-def test_enrich_r16_generated_contract_has_category_activity_and_its_version() -> None:
-    """[ENRICH-R16] 계약 0.7.0의 생성물에 gold.category_activity_1m의 행, 키, 버전이 있다."""
+def test_enrichops_r7_generated_contract_has_category_activity_and_its_version() -> None:
+    """[ENRICHOPS-R7] 계약 0.7.0의 생성물에 gold.category_activity_1m의 행, 키, 버전이 있다."""
     from tidelake_loadgen.behavior import contract
 
     assert contract.TABLE_KEYS["gold.category_activity_1m"] == ("window_start", "category")

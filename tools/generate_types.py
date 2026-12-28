@@ -21,7 +21,7 @@ SOURCES_TARGET = ROOT / "src/tidelake_loadgen/commerce/contract.py"
 TOPIC = "commerce.behavior.v1"
 # ruff.toml의 줄 길이. 생성물도 ruff format 검사를 통과해야 한다.
 LINE_LENGTH = 100
-# tables.toml에 version이 없는 테이블의 버전 컬럼(contracts의 규칙, ENRICH-R10).
+# tables.toml에 version이 없는 테이블의 버전 컬럼(contracts의 규칙, ENRICHOPS-R1).
 DEFAULT_VERSION = "event_count"
 PRIMITIVES = {"string": "str", "int": "int", "long": "int", "boolean": "bool", "double": "float"}
 
@@ -58,7 +58,7 @@ def render(
 ) -> str:
     """토픽의 이벤트 타입과, 테이블(이름, 스키마, 키 필드)마다 행의 타입을 만든다.
 
-    versions는 테이블 이름 → 버전 컬럼이다. 적지 않은 테이블은 event_count다(ENRICH-R10).
+    versions는 테이블 이름 → 버전 컬럼이다. 적지 않은 테이블은 event_count다(ENRICHOPS-R1).
     """
     schema = json.loads(schema_text)
     literals: dict[str, list[str]] = {}

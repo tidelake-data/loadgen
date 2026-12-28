@@ -25,7 +25,7 @@
 | `src/tidelake_loadgen/commerce/faults_io.py` | 결함 레코드의 Kafka와 스키마 레지스트리 어댑터(`cdc-fault` 계정). 커버리지에서 뺐다 |
 | `src/tidelake_loadgen/commerce/schema.py` | 원천 테이블의 계약 밖 컬럼 추가·삭제 명령(`migrator` 계정). 계약의 컬럼은 거부한다 |
 | `src/tidelake_loadgen/commerce/contract.py` | 계약에서 생성한 변경 레코드 타입, 테이블별 토픽과 컬럼(`sources.toml`). 직접 고치지 않는다 |
-| `src/tidelake_loadgen/history.py`, `enrich/` | 원천 변경 이력의 줄 형식(`commerce`가 쓰고 `enrich`가 읽는다)과 `gold.category_activity_1m` 기대 행 계산(ENRICH-R14~R16). `enrich/expect.py`는 입출력 없음 |
+| `src/tidelake_loadgen/history.py`, `enrich/` | 원천 변경 이력의 줄 형식(`commerce`가 쓰고 `enrich`가 읽는다)과 `gold.category_activity_1m` 기대 행 계산(ENRICHOPS-R5~R7). `enrich/expect.py`는 입출력 없음 |
 | `src/tidelake_loadgen/pacing.py` | 초당 건수 상한(`--rate`). 행동 이벤트와 원천 테이블 변경이 함께 쓴다 |
 | `contracts.lock` | 맞추는 `contracts`의 버전과 커밋 |
 | `tools/generate_types.py` | 고정한 커밋의 스키마에서 타입을 생성 |

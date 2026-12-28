@@ -1,4 +1,4 @@
-"""상품 목록에서 고른 이벤트와 silver 이벤트 파일(ENRICH-R15)의 검증.
+"""상품 목록에서 고른 이벤트와 silver 이벤트 파일(ENRICHOPS-R6)의 검증.
 
 Kafka 대신 가짜 전송기를 쓴다.
 """
@@ -63,8 +63,8 @@ def write_products(path: Path, lines: str) -> Path:
     return path
 
 
-def test_enrich_r15_events_pick_products_only_from_the_given_list() -> None:
-    """[ENRICH-R15] 상품 목록을 주면 모든 이벤트의 product_id가 목록 안이다.
+def test_enrichops_r6_events_pick_products_only_from_the_given_list() -> None:
+    """[ENRICHOPS-R6] 상품 목록을 주면 모든 이벤트의 product_id가 목록 안이다.
 
     목록의 상품은 모두 한 번 이상 쓰인다.
     """
@@ -73,8 +73,8 @@ def test_enrich_r15_events_pick_products_only_from_the_given_list() -> None:
     assert {event["product_id"] for event in found} == set(PRODUCTS)
 
 
-def test_enrich_r15_same_seed_and_list_give_the_same_events() -> None:
-    """[ENRICH-R15] 같은 시드와 목록은 같은 이벤트를 만든다. 목록이 다르면 상품만 다르다."""
+def test_enrichops_r6_same_seed_and_list_give_the_same_events() -> None:
+    """[ENRICHOPS-R6] 같은 시드와 목록은 같은 이벤트를 만든다. 목록이 다르면 상품만 다르다."""
     first = list(generate(Plan(seed=4, count=300, base_time_ms=BASE, product_ids=PRODUCTS)))
     again = list(generate(Plan(seed=4, count=300, base_time_ms=BASE, product_ids=PRODUCTS)))
     renamed = tuple(product.replace("run-1", "run-2") for product in PRODUCTS)
@@ -87,8 +87,8 @@ def test_enrich_r15_same_seed_and_list_give_the_same_events() -> None:
     assert first != other
 
 
-def test_enrich_r15_skewed_events_go_to_the_hot_product_outside_the_list() -> None:
-    """[ENRICH-R15] 쏠림을 켜면 목록 밖의 상품은 쏠림 상품 하나뿐이다."""
+def test_enrichops_r6_skewed_events_go_to_the_hot_product_outside_the_list() -> None:
+    """[ENRICHOPS-R6] 쏠림을 켜면 목록 밖의 상품은 쏠림 상품 하나뿐이다."""
     events = list(generate(Plan(seed=5, count=1_000, base_time_ms=BASE, product_ids=PRODUCTS)))
 
     messages = inject(events, FaultRates(skew=0.5, late=0.05), 5, BASE)
@@ -97,8 +97,8 @@ def test_enrich_r15_skewed_events_go_to_the_hot_product_outside_the_list() -> No
     assert products == {*PRODUCTS, HOT_PRODUCT}
 
 
-def test_enrich_r15_command_writes_the_events_expected_in_silver(tmp_path: Path) -> None:
-    """[ENRICH-R15] `--events-file`에는 silver에 있어야 할 이벤트만 JSON 한 줄씩 쓰인다.
+def test_enrichops_r6_command_writes_the_events_expected_in_silver(tmp_path: Path) -> None:
+    """[ENRICHOPS-R6] `--events-file`에는 silver에 있어야 할 이벤트만 JSON 한 줄씩 쓰인다.
 
     중복으로 다시 보낸 것, 격리될 것, 해독 불가는 빠지고, 쏠림·늦은 이벤트는 바뀐 값 그대로
     들어간다.
@@ -127,8 +127,10 @@ def test_enrich_r15_command_writes_the_events_expected_in_silver(tmp_path: Path)
     assert sum(1 for event in written if event["occurred_at"] < BASE) == 50
 
 
-def test_enrich_r15_events_file_matches_the_expected_silver_without_faults(tmp_path: Path) -> None:
-    """[ENRICH-R15] 결함이 없으면 보낸 이벤트 전부가 보낸 순서대로 파일에 있다."""
+def test_enrichops_r6_events_file_matches_the_expected_silver_without_faults(
+    tmp_path: Path,
+) -> None:
+    """[ENRICHOPS-R6] 결함이 없으면 보낸 이벤트 전부가 보낸 순서대로 파일에 있다."""
     events_file = tmp_path / "events.jsonl"
     sender = RecordingSender()
 
@@ -145,10 +147,10 @@ def test_enrich_r15_events_file_matches_the_expected_silver_without_faults(tmp_p
 
 
 @pytest.mark.parametrize("content", ["", "\n  \n"])
-def test_enrich_r15_command_refuses_an_empty_product_list(
+def test_enrichops_r6_command_refuses_an_empty_product_list(
     tmp_path: Path, content: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """[ENRICH-R15] 상품 목록이 비어 있으면 보내지 않고 실패한다."""
+    """[ENRICHOPS-R6] 상품 목록이 비어 있으면 보내지 않고 실패한다."""
     products = write_products(tmp_path / "products.txt", content)
     sender = RecordingSender()
 

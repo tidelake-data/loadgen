@@ -1,4 +1,4 @@
-"""기대 행 계산 명령(ENRICH-R16)의 검증. 원천 DB와 Kafka 대신 가짜 저장소와 전송기를 쓴다."""
+"""기대 행 계산 명령(ENRICHOPS-R7)의 검증. 원천 DB와 Kafka 대신 가짜 저장소와 전송기를 쓴다."""
 
 import json
 import logging
@@ -119,10 +119,10 @@ def files(events: Path | None, history: Path, expect_file: Path) -> list[str]:
     return [*given, "--history-file", str(history), "--expect-file", str(expect_file)]
 
 
-def test_enrich_r16_command_writes_the_expected_rows_from_the_two_files(
+def test_enrichops_r7_command_writes_the_expected_rows_from_the_two_files(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """[ENRICH-R16] 이벤트 파일과 이력 파일에서 기대 행을 계산해 `--expect-file`에 쓴다.
+    """[ENRICHOPS-R7] 이벤트 파일과 이력 파일에서 기대 행을 계산해 `--expect-file`에 쓴다.
 
     이벤트 수의 합은 상품이 있는 silver 이벤트 수, 주문 수의 합은 마지막 상태가 살아 있는 주문 수다.
     category가 바뀐 상품이 있어 한 실행 안에 여러 category가 나온다.
@@ -149,8 +149,8 @@ def test_enrich_r16_command_writes_the_expected_rows_from_the_two_files(
     assert all("emitted_at" not in row for row in rows)
 
 
-def test_enrich_r16_several_history_files_count_as_one_in_the_given_order(tmp_path: Path) -> None:
-    """[ENRICH-R16] `--history-file`을 여러 번 주면 준 순서대로 이어 붙인 이력과 같다."""
+def test_enrichops_r7_several_history_files_count_as_one_in_the_given_order(tmp_path: Path) -> None:
+    """[ENRICHOPS-R7] `--history-file`을 여러 번 주면 준 순서대로 이어 붙인 이력과 같다."""
     history, events = run_sources(tmp_path)
     lines = history.read_text(encoding="utf-8").splitlines(keepends=True)
     head, tail = tmp_path / "head.jsonl", tmp_path / "tail.jsonl"
@@ -164,8 +164,8 @@ def test_enrich_r16_several_history_files_count_as_one_in_the_given_order(tmp_pa
     assert split.read_text(encoding="utf-8") == whole.read_text(encoding="utf-8")
 
 
-def test_enrich_r16_command_with_only_history_counts_orders(tmp_path: Path) -> None:
-    """[ENRICH-R16] 이벤트 파일 없이도 이력의 주문으로 기대 행을 만든다."""
+def test_enrichops_r7_command_with_only_history_counts_orders(tmp_path: Path) -> None:
+    """[ENRICHOPS-R7] 이벤트 파일 없이도 이력의 주문으로 기대 행을 만든다."""
     history = tmp_path / "history.jsonl"
     order = HistoryEntry(
         "orders",
@@ -198,7 +198,7 @@ def test_enrich_r16_command_with_only_history_counts_orders(tmp_path: Path) -> N
         ("", '\n{"table": "products"}\n', "history.jsonl:2"),
     ],
 )  # fmt: skip
-def test_enrich_r16_command_refuses_a_broken_file_and_names_the_line(
+def test_enrichops_r7_command_refuses_a_broken_file_and_names_the_line(
     tmp_path: Path,
     events_text: str,
     history_text: str,
@@ -206,7 +206,7 @@ def test_enrich_r16_command_refuses_a_broken_file_and_names_the_line(
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """[ENRICH-R16] 형식이 틀린 줄이 있으면 기대 파일을 쓰지 않고 실패한다.
+    """[ENRICHOPS-R7] 형식이 틀린 줄이 있으면 기대 파일을 쓰지 않고 실패한다.
 
     오류에 파일과 줄 번호가 있다.
     """

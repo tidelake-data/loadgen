@@ -10,7 +10,7 @@ from tidelake_loadgen.behavior.model import DUPLICATE, VALID, Expected, Message
 
 
 def silver(messages: Iterable[Message]) -> list[UserBehaviorEvent]:
-    """silver에 있어야 할 이벤트를 보내는 순서대로 돌려준다(유효한 메시지의 이벤트, ENRICH-R15)."""
+    """silver에 있어야 할 이벤트를 보내는 순서대로 돌려준다(유효한 메시지, ENRICHOPS-R6)."""
     return [
         message.event
         for message in messages
@@ -19,7 +19,7 @@ def silver(messages: Iterable[Message]) -> list[UserBehaviorEvent]:
 
 
 def to_lines(events: Iterable[UserBehaviorEvent]) -> str:
-    """이벤트 파일의 내용. 한 줄에 이벤트 JSON 하나다(필드는 계약의 이벤트와 같다, ENRICH-R15)."""
+    """이벤트 파일의 내용. 한 줄에 이벤트 JSON 하나다(필드는 계약의 이벤트와 같다, ENRICHOPS-R6)."""
     return "".join(json.dumps(event, ensure_ascii=False) + "\n" for event in events)
 
 

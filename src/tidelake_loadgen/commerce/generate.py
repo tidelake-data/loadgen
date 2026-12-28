@@ -79,7 +79,7 @@ def _changed(row: Row, rng: random.Random) -> Row:
             return row.replaced("grade", _other(GRADES, row.get("grade"), rng))
         return row.replaced("status", _other(CUSTOMER_STATUSES, row.get("status"), rng))
     # 상품은 status, category, 가격 가운데 하나를 같은 비율로 바꾼다. category가 바뀌어야
-    # 이벤트에 붙는 상품 정보가 시점에 따라 달라지는지 검증할 수 있다(ENRICH-R17).
+    # 이벤트에 붙는 상품 정보가 시점에 따라 달라지는지 검증할 수 있다(ENRICHOPS-R8).
     pick = rng.random()
     if pick < 1 / 3:
         return row.replaced("status", _other(PRODUCT_STATUSES, row.get("status"), rng))
